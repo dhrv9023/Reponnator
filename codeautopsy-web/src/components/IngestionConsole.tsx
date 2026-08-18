@@ -226,6 +226,65 @@ export default function IngestionConsole({ repoUrl, onComplete, onCancel }: Inge
         </div>
       )}
 
+      {/* Multi-stage pipeline stepper */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(4, 1fr)',
+          gap: '8px',
+          marginBottom: '16px',
+          paddingBottom: '16px',
+          borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+        }}
+      >
+        {[
+          { label: '1. Ingest', minProgress: 0, maxProgress: 30 },
+          { label: '2. Parse AST', minProgress: 30, maxProgress: 55 },
+          { label: '3. Embed Vault', minProgress: 55, maxProgress: 80 },
+          { label: '4. Visualize', minProgress: 80, maxProgress: 100 },
+        ].map((step) => {
+          const isDone = progress >= step.maxProgress;
+          const isCurrent = progress >= step.minProgress && progress < step.maxProgress;
+          return (
+            <div
+              key={step.label}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '4px',
+                opacity: isDone || isCurrent ? 1 : 0.4,
+              }}
+            >
+              <div
+                style={{
+                  height: '4px',
+                  borderRadius: '2px',
+                  background: isDone
+                    ? '#22c55e'
+                    : isCurrent
+                    ? '#38bdf8'
+                    : 'rgba(255, 255, 255, 0.1)',
+                  transition: 'background 0.3s ease',
+                }}
+              />
+              <span
+                style={{
+                  fontSize: '11px',
+                  fontWeight: isCurrent ? 700 : 500,
+                  color: isDone
+                    ? '#22c55e'
+                    : isCurrent
+                    ? '#38bdf8'
+                    : 'rgba(255, 255, 255, 0.5)',
+                }}
+              >
+                {step.label} {isDone && '✓'}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
       {/* Progress indicator bar */}
       <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '18px' }}>
         <div

@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { apiClient, RepoDetailResponse, NodeMetadata } from '../api/client';
 import { DiagramCanvas, CustomNode, CustomLink } from './Diagram';
+import { Skeleton, SkeletonCard, SkeletonGraph } from './ui/Skeleton';
+import { EmptyState } from './ui/EmptyState';
 
 interface WorkspaceProps {
   repoKey?: string;
@@ -145,10 +147,19 @@ export default function Workspace({ repoKey = "karpathy__nanogpt", isDark = true
 
   if (loading) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', justifyContent: 'center', alignItems: 'center', backgroundColor: 'var(--bg-primary)', color: 'var(--text-primary)' }}>
-        <div className="cursor-blink" style={{ width: '40px', height: '40px', borderRadius: '50%', border: '4px solid var(--accent-glow)', borderTopColor: 'var(--accent-color)', animation: 'spin 1s linear infinite' }} />
-        <h3 style={{ marginTop: '20px', fontWeight: 600, fontSize: '18px' }}>Loading CodeAutopsy Workspace...</h3>
-        <span style={{ fontSize: '13px', color: 'var(--text-secondary)', marginTop: '8px' }}>Fetching syntax definitions, layout links and LLM stories</span>
+      <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', paddingTop: '88px', backgroundColor: 'var(--bg-primary)', color: 'var(--text-primary)', padding: '24px', gap: '20px' }}>
+        <Skeleton height="60px" borderRadius="12px" />
+        <div style={{ display: 'flex', flex: 1, gap: '20px' }}>
+          <div style={{ width: '20%' }}>
+            <SkeletonCard rows={6} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <SkeletonGraph />
+          </div>
+          <div style={{ width: '28%' }}>
+            <SkeletonCard rows={8} />
+          </div>
+        </div>
       </div>
     );
   }
@@ -156,18 +167,17 @@ export default function Workspace({ repoKey = "karpathy__nanogpt", isDark = true
   // Show a clear empty state if diagram data is missing (backend down or pipeline not run yet)
   if (nodes.length === 0) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', paddingTop: '88px', backgroundColor: 'var(--bg-primary)', color: 'var(--text-primary)', justifyContent: 'center', alignItems: 'center', gap: '16px' }}>
-        <div style={{ fontSize: '48px' }}>🔬</div>
-        <h2 style={{ fontSize: '22px', fontWeight: 700, margin: 0 }}>No diagram data for <code style={{ color: 'var(--accent-color)', background: 'var(--bg-secondary)', padding: '2px 8px', borderRadius: '6px' }}>{repoKey}</code></h2>
-        <p style={{ fontSize: '14px', color: 'var(--text-secondary)', maxWidth: '480px', textAlign: 'center', lineHeight: 1.6 }}>
-          The analysis pipeline hasn't run for this repository yet, or the backend is not reachable.<br />
-          Make sure the FastAPI server is running on <strong>localhost:8000</strong>, then use the <strong>Analyse Repo</strong> flow on the home screen to generate the diagram and story.
-        </p>
-        <div style={{ display: 'flex', gap: '12px', marginTop: '8px' }}>
-          <code style={{ fontSize: '12px', background: 'var(--bg-secondary)', padding: '8px 14px', borderRadius: '8px', border: '1px solid var(--border-color)', color: 'var(--text-secondary)' }}>
-            cd codeautopsy && python3 -m uvicorn api.main:app --reload --port 8000
-          </code>
-        </div>
+      <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', paddingTop: '88px', backgroundColor: 'var(--bg-primary)', color: 'var(--text-primary)', justifyContent: 'center', alignItems: 'center', padding: '24px' }}>
+        <EmptyState
+          icon="🔬"
+          title={`No diagram data available for ${repoKey}`}
+          description="The analysis pipeline hasn't run for this repository yet, or the FastAPI backend is offline. Run the backend server on port 8000 and click 'Analyse Repo' from the home screen."
+          actionText="cd codeautopsy && python3 -m uvicorn api.main:app --port 8000"
+          onAction={() => {
+            navigator.clipboard.writeText('cd codeautopsy && python3 -m uvicorn api.main:app --reload --port 8000');
+            alert('Copied backend start command to clipboard!');
+          }}
+        />
       </div>
     );
   }

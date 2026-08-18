@@ -13,6 +13,7 @@ they hold no per-file state between calls to parse_file().
 
 from __future__ import annotations
 
+import platform as _platform
 import re
 import signal
 import warnings
@@ -70,11 +71,9 @@ def _timeout_handler(signum: int, frame: object) -> None:
 #     guard below makes this a visible logged warning rather than a silent
 #     AttributeError or no-op.
 # ---------------------------------------------------------------------------
-import platform as _platform
 
 def _warn_timeout_unavailable_once() -> None:
-    """Emit a one-time warning when SIGALRM is unavailable (Windows)."""
-    import warnings
+    """Emit a one-time RuntimeWarning when SIGALRM is unavailable (Windows)."""
     warnings.warn(
         "parse_file() timeout is DISABLED on this platform "
         f"({_platform.system()}). Files with malformed or adversarially-crafted "
@@ -86,8 +85,7 @@ def _warn_timeout_unavailable_once() -> None:
         stacklevel=4,
     )
 
-_timeout_unavailable_warned: bool = False  # module-level guard for one-time warning
-
+_timeout_unavailable_warned: bool = False  # module-level one-time-warning guard
 
 
 class BaseParser(ABC):

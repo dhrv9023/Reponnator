@@ -270,3 +270,63 @@ code, pre {
 .shadow-xl {
   box-shadow: var(--shadow-xl);
 }
+
+/* ============================================================
+   ACCESSIBILITY & FOCUS RINGS (WCAG 2.1 AA)
+   ============================================================ */
+:focus-visible {
+  outline: 2px solid var(--accent-color) !important;
+  outline-offset: 2px !important;
+}
+
+button:focus-visible, a:focus-visible, input:focus-visible {
+  box-shadow: 0 0 0 3px var(--accent-glow) !important;
+}
+
+/* Enforce touch target size on mobile */
+@media (max-width: 768px) {
+  button, input, select, a.btn-touch {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+/* ============================================================
+   SKELETON SHIMMER ANIMATION
+   ============================================================ */
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--bg-secondary) 25%,
+    var(--border-color) 37%,
+    var(--bg-secondary) 63%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+  border-radius: 6px;
+}
+
+@keyframes modalFadeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.modal-animate {
+  animation: modalFadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+

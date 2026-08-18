@@ -193,10 +193,12 @@ def _truncate_chunk(chunk: CodeChunk) -> CodeChunk:
 
 
 def _count_tokens_fast(text: str) -> int:
-    """Fast token count using tiktoken; falls back to character estimate."""
-    try:
-        import tiktoken
-        enc = tiktoken.get_encoding("cl100k_base")
-        return len(enc.encode(text))
-    except Exception:  # noqa: BLE001
-        return len(text) // 4
+    """
+    Token count via the shared singleton in chunking.tokens.
+
+    Replaces the former duplicate implementation.  Using the same
+    BPE encoder here and in chunker.py guarantees that split decisions
+    are based on identical token counts — no drift between the two.
+    """
+    from chunking.tokens import count_tokens  # noqa: PLC0415
+    return count_tokens(text)

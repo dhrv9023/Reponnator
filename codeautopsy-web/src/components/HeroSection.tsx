@@ -323,9 +323,57 @@ export default function HeroSection({ currentView, setView, isDark, onIngestComp
                 {inputError && (
                   <p style={{ fontSize: 12, color: '#ef4444', marginTop: 6, marginLeft: 4 }}>{inputError}</p>
                 )}
-                <p style={{ fontSize: 11, color: isDark ? 'rgba(255,255,255,0.3)' : 'rgba(0,0,0,0.3)', marginTop: 8, marginLeft: 4 }}>
-                  Paste any public GitHub repo URL · Press Enter or click Analyse
-                </p>
+
+                {/* Quick launch sample pills */}
+                <div style={{ marginTop: '16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 600, color: isDark ? '#a1a1aa' : '#71717a', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    Or try a pre-parsed sample repository:
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {[
+                      { name: 'karpathy/nanoGPT', key: 'karpathy__nanogpt' },
+                      { name: 'pallets/flask', key: 'pallets__flask' },
+                      { name: 'fastapi/fastapi', key: 'fastapi__fastapi' },
+                      { name: 'expressjs/express', key: 'expressjs__express' },
+                    ].map((sample) => (
+                      <button
+                        key={sample.key}
+                        onClick={() => {
+                          if (onIngestComplete) {
+                            onIngestComplete(sample.key);
+                          } else {
+                            setView('workspace');
+                          }
+                        }}
+                        style={{
+                          fontSize: '12px',
+                          fontFamily: 'var(--font-mono)',
+                          padding: '5px 12px',
+                          borderRadius: '9999px',
+                          background: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.05)',
+                          border: isDark ? '1px solid rgba(255, 255, 255, 0.1)' : '1px solid rgba(0, 0, 0, 0.1)',
+                          color: isDark ? '#38bdf8' : '#0284c7',
+                          cursor: 'pointer',
+                          transition: 'all 0.2s ease',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                        }}
+                        onMouseEnter={(e) => {
+                          e.currentTarget.style.transform = 'translateY(-1px)';
+                          e.currentTarget.style.background = isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.08)';
+                        }}
+                        onMouseLeave={(e) => {
+                          e.currentTarget.style.transform = 'translateY(0)';
+                          e.currentTarget.style.background = isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.05)';
+                        }}
+                      >
+                        <span>🚀</span>
+                        <span>{sample.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </>
           ) : (

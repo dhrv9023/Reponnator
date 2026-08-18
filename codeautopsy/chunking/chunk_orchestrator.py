@@ -1,14 +1,15 @@
 """
-chunking/chunk_orchestrator.py — Phase 3 Main Orchestration
+chunking/chunk_orchestrator.py — Phase 3 Main Orchestration (Scalable Edition)
 
-Ties all Phase 3 modules (chunker → splitter → enricher → embedder →
-vector_store) into a single pipeline.
+Scaling improvements over the original:
+  B-1  tiktoken singleton (chunker/splitter now import from chunking.tokens)
+  B-2  Concurrent file loading   — ThreadPoolExecutor(PHASE3_IO_WORKERS)
+  B-3  Concurrent chunk creation — ThreadPoolExecutor(PHASE3_CHUNK_WORKERS)
+  B-4  Differential / incremental chunking via ChunkRegistry (SHA diff)
+  B-5  Persistent embedding cache via EmbeddingCache (sha256 → vector)
+  B-6  Structured pipeline telemetry written to pipeline_metrics.json
 
-Entry point: chunk_and_embed_repository(repo_folder, force_rechunk)
-
-Reads from:  repo_folder/parsed/          (Phase 2 output — read-only)
-Writes to:   repo_folder/chunks/          (Phase 3 output)
-             data/chroma_db/              (shared ChromaDB store)
+Public API: chunk_and_embed_repository(repo_folder, force_rechunk) — unchanged.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import dataclasses
 import json
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -29,9 +31,12 @@ from chunking import (
     save_chunk_manifest,
     save_chunks_jsonl,
 )
+from chunking.chunk_registry import ChunkRegistry
 from chunking.chunker import Chunker
 from chunking.embedder import Embedder
+from chunking.embedding_cache import EmbeddingCache
 from chunking.metadata_enricher import MetadataEnricher
+from chunking.pipeline_metrics import PipelineMetrics
 from chunking.splitter import Splitter
 from chunking.vector_store import VectorStore
 from parsing import (
@@ -45,12 +50,9 @@ from utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-# ---------------------------------------------------------------------------
-# Constants
-# ---------------------------------------------------------------------------
-CHUNKS_DIR_NAME   = "chunks"
-CHUNKS_JSONL      = "chunks.jsonl"
-CHUNK_INDEX_JSON  = "chunk_index.json"
+CHUNKS_DIR_NAME     = "chunks"
+CHUNKS_JSONL        = "chunks.jsonl"
+CHUNK_INDEX_JSON    = "chunk_index.json"
 CHUNK_MANIFEST_JSON = "chunk_manifest.json"
 
 
@@ -65,10 +67,17 @@ def chunk_and_embed_repository(
     """
     Run the full Phase 3 pipeline: chunk → split → enrich → embed → store.
 
+    Scalability behaviour
+    ---------------------
+    * On the first run (or --force):   all files are chunked and embedded.
+    * On subsequent incremental runs:  only files whose SHA changed are
+      re-processed; unchanged files reuse their existing ChromaDB chunks.
+    * The embedding cache (EmbeddingCache) further short-circuits inference
+      for any chunk whose content hash already has a stored vector.
+
     Args:
-        repo_folder:   Path to the Phase 1/2 repo folder
-                       (e.g. data/repos/pallets__flask).
-        force_rechunk: If True, delete existing collection and rebuild.
+        repo_folder:   Path to the Phase 1/2 repo folder.
+        force_rechunk: If True, clears registry + collection and rebuilds.
 
     Returns:
         ChunkManifest summarising the run.
@@ -77,12 +86,36 @@ def chunk_and_embed_repository(
         FileNotFoundError: If Phase 2 output is missing.
         RuntimeError:      On fatal embedding or ChromaDB errors.
     """
-    total_start = time.monotonic()
+    metrics = PipelineMetrics()
+
+    with metrics.stage("total"):
+        manifest = _run_pipeline(repo_folder, force_rechunk, metrics)
+
+    metrics.finalise()
+    metrics.log_summary()
+
+    chunks_dir = repo_folder / CHUNKS_DIR_NAME
+    metrics.save(chunks_dir / config.PHASE3_METRICS_FILENAME)
+
+    return manifest
+
+
+# ===========================================================================
+# Internal pipeline
+# ===========================================================================
+
+def _run_pipeline(
+    repo_folder: Path,
+    force_rechunk: bool,
+    metrics: PipelineMetrics,
+) -> ChunkManifest:
 
     # -----------------------------------------------------------------------
     # 1. Verify Phase 2 is complete
     # -----------------------------------------------------------------------
-    parse_manifest_path = repo_folder / config.PARSED_DIR_NAME / config.PARSE_MANIFEST_FILENAME
+    parse_manifest_path = (
+        repo_folder / config.PARSED_DIR_NAME / config.PARSE_MANIFEST_FILENAME
+    )
     if not parse_manifest_path.exists():
         raise FileNotFoundError(
             f"Phase 2 output not found at {parse_manifest_path}.\n"
@@ -90,226 +123,409 @@ def chunk_and_embed_repository(
         )
 
     parse_meta = load_json(parse_manifest_path)
-    owner     = parse_meta.get("repo_owner", "unknown")
-    repo_name = parse_meta.get("repo_name", "unknown")
+    owner      = parse_meta.get("repo_owner", "unknown")
+    repo_name  = parse_meta.get("repo_name",  "unknown")
 
     # -----------------------------------------------------------------------
-    # 2. Cache check
+    # 2. Initialise components
     # -----------------------------------------------------------------------
-    chunks_dir      = repo_folder / CHUNKS_DIR_NAME
-    manifest_path   = chunks_dir / CHUNK_MANIFEST_JSON
-    vector_store    = VectorStore(config.CHROMA_DB_PATH)
+    chunks_dir   = repo_folder / CHUNKS_DIR_NAME
+    chunks_dir.mkdir(parents=True, exist_ok=True)
 
+    manifest_path = chunks_dir / CHUNK_MANIFEST_JSON
+    vector_store  = VectorStore(config.CHROMA_DB_PATH)
+    registry      = ChunkRegistry(chunks_dir / config.PHASE3_REGISTRY_FILENAME)
+
+    # Embedding cache (shared across all repos, keyed by sha256(content+model))
+    emb_cache: Optional[EmbeddingCache] = None
+    if config.EMBEDDING_CACHE_ENABLED:
+        emb_cache = EmbeddingCache(
+            db_path    = Path(config.EMBEDDING_CACHE_PATH),
+            model_name = config.EMBEDDING_MODEL_NAME,
+            max_entries= config.EMBEDDING_CACHE_MAX_ENTRIES,
+        )
+
+    # -----------------------------------------------------------------------
+    # 3. All-or-nothing cache check (unchanged from original)
+    # -----------------------------------------------------------------------
     if (
         not force_rechunk
         and manifest_path.exists()
         and vector_store.collection_exists(owner, repo_name)
+        and not config.PHASE3_INCREMENTAL
     ):
         logger.info(
-            "Repository %s/%s already chunked and embedded. "
-            "Use --force to redo.",
-            owner, repo_name,
+            "Repository %s/%s already chunked. Use --force to redo.", owner, repo_name
         )
         from chunking import load_chunk_manifest
         return load_chunk_manifest(manifest_path)
 
     # -----------------------------------------------------------------------
-    # 3. Load all Phase 2 data
+    # 4. Load all Phase 2 data — B-2: concurrent I/O
     # -----------------------------------------------------------------------
     logger.info("Loading Phase 2 parsed data for %s/%s …", owner, repo_name)
     parsed_dir = repo_folder / config.PARSED_DIR_NAME
 
-    parsed_files = _load_parsed_files(parsed_dir / "files")
+    with metrics.stage("io_load"):
+        parsed_files = _load_parsed_files_concurrent(
+            parsed_dir / "files", workers=config.PHASE3_IO_WORKERS
+        )
+        dependency_map = _load_dependency_map(parsed_dir / "dependency_map.json")
+        call_graph     = _load_call_graph(parsed_dir / "call_graph.json")
+        entry_points   = _load_json_safe(parsed_dir / "entry_points.json", default=[])
+        patterns       = _load_json_safe(parsed_dir / "patterns.json", default=[])
+
     logger.info("Loaded %d parsed files", len(parsed_files))
-
-    dependency_map = _load_dependency_map(parsed_dir / "dependency_map.json")
-    call_graph     = _load_call_graph(parsed_dir / "call_graph.json")
-    entry_points   = _load_json_safe(parsed_dir / "entry_points.json", default=[])
-    patterns       = _load_json_safe(parsed_dir / "patterns.json", default=[])
+    metrics.total_files = len(parsed_files)
 
     # -----------------------------------------------------------------------
-    # 4. Create output directory
+    # 5. Differential chunking — B-4: SHA registry diff
     # -----------------------------------------------------------------------
-    chunks_dir.mkdir(parents=True, exist_ok=True)
+    if force_rechunk:
+        registry.clear()
+        vector_store.delete_collection(owner, repo_name)
+        files_to_process = parsed_files
+        old_chunk_ids: list[str] = []
+        metrics.files_new = len(parsed_files)
+    elif config.PHASE3_INCREMENTAL and manifest_path.exists():
+        diff = registry.compute_diff(parsed_files)
+        files_to_process = diff.files_to_process
+        old_chunk_ids    = diff.old_chunk_ids
+        metrics.files_new       = len(diff.new_files)
+        metrics.files_changed   = len(diff.changed_files)
+        metrics.files_unchanged = len(diff.unchanged_paths)
+        metrics.files_deleted   = len(diff.deleted_paths)
+        logger.info(
+            "Incremental run: %d to process, %d unchanged, %d deleted",
+            len(files_to_process), len(diff.unchanged_paths), len(diff.deleted_paths),
+        )
+    else:
+        files_to_process = parsed_files
+        old_chunk_ids    = []
+        metrics.files_new = len(parsed_files)
+
+    # Delete stale chunks from ChromaDB (changed/deleted files)
+    if old_chunk_ids:
+        _delete_chunks_from_chroma(vector_store, owner, repo_name, old_chunk_ids)
+        metrics.old_chunks_deleted = len(old_chunk_ids)
+
+    # If nothing changed, load and return the existing manifest
+    if not files_to_process:
+        logger.info("No files changed — returning cached manifest")
+        from chunking import load_chunk_manifest
+        return load_chunk_manifest(manifest_path)
 
     # -----------------------------------------------------------------------
-    # 5. Initialize components (Embedder loads model — takes ~2s first time)
+    # 6. Chunker + Splitter + Filter — B-3: concurrent chunk creation
     # -----------------------------------------------------------------------
-    chunker    = Chunker()
-    splitter   = Splitter()
-    enricher   = MetadataEnricher()
-    embedder   = Embedder(config.EMBEDDING_MODEL_NAME)
-    # vector_store already initialized above
+    chunker  = Chunker()
+    splitter = Splitter()
+    enricher = MetadataEnricher()
+    embedder = Embedder(config.EMBEDDING_MODEL_NAME)
 
-    # -----------------------------------------------------------------------
-    # 6. Create chunks
-    # -----------------------------------------------------------------------
-    chunk_start = time.monotonic()
-    all_chunks: list[CodeChunk] = []
     errors: list[str] = []
 
-    for idx, pf in enumerate(parsed_files, start=1):
-        if idx % 20 == 0 or idx == len(parsed_files):
-            logger.info(
-                "Chunking file %d/%d — %d chunks so far",
-                idx, len(parsed_files), len(all_chunks),
-            )
-        try:
-            file_chunks = chunker.create_chunks_from_file(pf, owner, repo_name)
-            all_chunks.extend(file_chunks)
-        except Exception as exc:  # noqa: BLE001
-            msg = f"Chunking failed for {pf.file_path}: {exc}"
-            logger.error(msg)
-            errors.append(msg)
+    with metrics.stage("chunking"):
+        all_chunks = _create_chunks_concurrent(
+            files_to_process, chunker, owner, repo_name,
+            workers=config.PHASE3_CHUNK_WORKERS, errors=errors,
+        )
 
-    logger.info(
-        "Created %d initial chunks from %d files",
-        len(all_chunks), len(parsed_files),
-    )
+    logger.info("Created %d initial chunks from %d files", len(all_chunks), len(files_to_process))
 
-    # -----------------------------------------------------------------------
-    # 7. Split large chunks
-    # -----------------------------------------------------------------------
-    functions_before_split = sum(
-        1 for c in all_chunks if c.chunk_type in (ChunkType.FUNCTION, ChunkType.METHOD)
-    )
-    all_chunks = splitter.split_large_chunks(all_chunks)
-    functions_split = sum(
-        1 for c in all_chunks if c.is_subchunk
-    )
-    logger.info(
-        "After splitting: %d chunks (%d sub-chunks created)",
-        len(all_chunks), functions_split,
-    )
+    with metrics.stage("splitting"):
+        all_chunks = splitter.split_large_chunks(all_chunks)
 
-    # -----------------------------------------------------------------------
-    # 8. Filter too-small chunks
-    # -----------------------------------------------------------------------
-    before_filter = len(all_chunks)
+    # Filter too-small chunks
+    before = len(all_chunks)
     all_chunks = [c for c in all_chunks if c.token_count >= config.MIN_CHUNK_TOKENS]
-    removed = before_filter - len(all_chunks)
-    if removed:
-        logger.info(
-            "Removed %d chunks below MIN_CHUNK_TOKENS (%d). Remaining: %d",
-            removed, config.MIN_CHUNK_TOKENS, len(all_chunks),
+    if before - len(all_chunks):
+        logger.info("Removed %d sub-minimum chunks", before - len(all_chunks))
+
+    # -----------------------------------------------------------------------
+    # 7. Enrich metadata
+    # -----------------------------------------------------------------------
+    with metrics.stage("enrichment"):
+        all_chunks = enricher.enrich_chunks(
+            all_chunks, dependency_map, call_graph, entry_points, patterns
         )
 
     # -----------------------------------------------------------------------
-    # 9. Enrich metadata
-    # -----------------------------------------------------------------------
-    all_chunks = enricher.enrich_chunks(
-        all_chunks, dependency_map, call_graph, entry_points, patterns
-    )
-
-    # -----------------------------------------------------------------------
-    # 10. Build and save chunk index
+    # 8. Build and save chunk index
     # -----------------------------------------------------------------------
     chunk_index = enricher.build_qualified_name_index(all_chunks)
     index_path  = chunks_dir / CHUNK_INDEX_JSON
     index_path.write_text(
         json.dumps(chunk_index, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    logger.info("Saved chunk index: %d entries → %s", len(chunk_index), index_path)
 
     # -----------------------------------------------------------------------
-    # 11. Save chunks.jsonl (metadata backup without embeddings)
+    # 9. Save chunks.jsonl
     # -----------------------------------------------------------------------
     jsonl_path = chunks_dir / CHUNKS_JSONL
     save_chunks_jsonl(all_chunks, jsonl_path)
-    logger.info("Saved %d chunks to %s", len(all_chunks), jsonl_path)
-
-    chunk_duration = time.monotonic() - chunk_start
+    logger.info("Saved %d chunks → %s", len(all_chunks), jsonl_path)
 
     # -----------------------------------------------------------------------
-    # 12. Embed chunks
+    # 10. Embed — B-5: cache-aware embedding
     # -----------------------------------------------------------------------
-    logger.info(
-        "Starting embedding with %s …", config.EMBEDDING_MODEL_NAME
-    )
-    embed_start = time.monotonic()
-    all_chunks  = embedder.embed_chunks(all_chunks, show_progress=True)
-    embed_duration = time.monotonic() - embed_start
-    logger.info("Embedding complete in %.1fs", embed_duration)
+    logger.info("Starting embedding with %s …", config.EMBEDDING_MODEL_NAME)
+
+    with metrics.stage("embedding"):
+        all_chunks = embedder.embed_chunks(
+            all_chunks, show_progress=True, cache=emb_cache
+        )
+
+    # Populate telemetry from cache stats
+    if emb_cache is not None:
+        stats = emb_cache.get_stats()
+        metrics.cache_hits   = stats["hits"]
+        metrics.cache_misses = stats["misses"]
+    metrics.chunks_embedded = sum(1 for c in all_chunks if c.embedding)
 
     # -----------------------------------------------------------------------
-    # 13. Store in ChromaDB
+    # 11. Store in ChromaDB — with exponential-backoff retry
     # -----------------------------------------------------------------------
-    if force_rechunk:
-        vector_store.delete_collection(owner, repo_name)
-
     collection = vector_store.get_or_create_collection(owner, repo_name)
-    vector_store.add_chunks(collection, all_chunks)
+
+    with metrics.stage("vector_store"):
+        _add_chunks_with_retry(
+            vector_store, collection, all_chunks,
+            retries=config.PHASE3_CHROMA_WRITE_RETRIES,
+            delay=config.PHASE3_CHROMA_RETRY_DELAY,
+        )
+
     logger.info("Stored %d chunks in ChromaDB", len(all_chunks))
 
     # -----------------------------------------------------------------------
-    # 14. Build and save ChunkManifest
+    # 12. Update chunk registry (B-4: persist new SHA→chunk_id mapping)
     # -----------------------------------------------------------------------
-    total_duration = time.monotonic() - total_start
-    counts_by_type = _count_by_type(all_chunks)
-    total_tokens   = sum(c.token_count for c in all_chunks)
-    avg_tokens     = total_tokens // max(len(all_chunks), 1)
-    max_tokens     = max((c.token_count for c in all_chunks), default=0)
+    file_sha_chunk_map: dict[str, tuple[str, list[str]]] = {}
+    # Group chunk_ids by file_path
+    from collections import defaultdict
+    chunk_ids_by_file: dict[str, list[str]] = defaultdict(list)
+    for chunk in all_chunks:
+        chunk_ids_by_file[chunk.file_path].append(chunk.chunk_id)
 
-    n_functions = len(parsed_files)  # already logged
-    n_classes   = sum(len(pf.classes) for pf in parsed_files)
-    n_funcs_raw = sum(len(pf.functions) for pf in parsed_files)
+    for pf in files_to_process:
+        file_sha_chunk_map[pf.file_path] = (
+            pf.sha, chunk_ids_by_file.get(pf.file_path, [])
+        )
+
+    deleted_paths = getattr(diff, "deleted_paths", []) if "diff" in dir() else []
+    registry.commit_with_sha(file_sha_chunk_map, deleted_paths=deleted_paths)
+
+    # -----------------------------------------------------------------------
+    # 13. Build and save ChunkManifest
+    # -----------------------------------------------------------------------
+    functions_split = sum(1 for c in all_chunks if c.is_subchunk)
+    total_tokens    = sum(c.token_count for c in all_chunks)
+    avg_tokens      = total_tokens // max(len(all_chunks), 1)
+    max_tokens      = max((c.token_count for c in all_chunks), default=0)
+
+    n_classes   = sum(len(pf.classes)    for pf in files_to_process)
+    n_funcs_raw = sum(len(pf.functions)  for pf in files_to_process)
+
+    metrics.total_chunks = len(all_chunks)
+    metrics.errors.extend(errors)
 
     manifest = ChunkManifest(
-        codeautopsy_version         = config.CODEAUTOPSY_VERSION,
-        chunk_timestamp             = datetime.now(timezone.utc).isoformat(),
-        repo_owner                  = owner,
-        repo_name                   = repo_name,
-        embedding_model             = config.EMBEDDING_MODEL_NAME,
-        embedding_dimensions        = config.EMBEDDING_DIMENSIONS,
-        total_chunks                = len(all_chunks),
-        chunks_by_type              = counts_by_type,
-        total_tokens                = total_tokens,
-        average_tokens_per_chunk    = avg_tokens,
-        largest_chunk_tokens        = max_tokens,
-        total_files_processed       = len(parsed_files),
-        total_functions_chunked     = n_funcs_raw,
-        total_classes_chunked       = n_classes,
-        functions_split_into_subchunks = functions_split,
-        chroma_collection_name      = collection.name,
-        chunk_duration_seconds      = round(chunk_duration, 2),
-        embed_duration_seconds      = round(embed_duration, 2),
-        total_duration_seconds      = round(total_duration, 2),
-        errors                      = errors,
+        codeautopsy_version              = config.CODEAUTOPSY_VERSION,
+        chunk_timestamp                  = datetime.now(timezone.utc).isoformat(),
+        repo_owner                       = owner,
+        repo_name                        = repo_name,
+        embedding_model                  = config.EMBEDDING_MODEL_NAME,
+        embedding_dimensions             = config.EMBEDDING_DIMENSIONS,
+        total_chunks                     = len(all_chunks),
+        chunks_by_type                   = _count_by_type(all_chunks),
+        total_tokens                     = total_tokens,
+        average_tokens_per_chunk         = avg_tokens,
+        largest_chunk_tokens             = max_tokens,
+        total_files_processed            = len(files_to_process),
+        total_functions_chunked          = n_funcs_raw,
+        total_classes_chunked            = n_classes,
+        functions_split_into_subchunks   = functions_split,
+        chroma_collection_name           = collection.name,
+        chunk_duration_seconds           = round(metrics.stage_durations.get("chunking", 0), 2),
+        embed_duration_seconds           = round(metrics.stage_durations.get("embedding", 0), 2),
+        total_duration_seconds           = round(metrics.stage_durations.get("total", 0), 2),
+        errors                           = errors,
     )
 
     save_chunk_manifest(manifest, manifest_path)
-    logger.info(
-        "Phase 3 complete: %d chunks | %d tokens | %.1fs total",
-        len(all_chunks), total_tokens, total_duration,
-    )
     return manifest
 
 
 # ===========================================================================
-# Private loaders
+# Concurrent helpers — B-2 and B-3
 # ===========================================================================
 
-def _load_parsed_files(files_dir: Path) -> list[ParsedFile]:
-    """Load all ParsedFile objects from parsed/files/*.json."""
-    from parsing import ParsedFile as PF, ParsedFunction, ParsedClass
-    from parsing import ParsedImport, ParsedParameter
+def _load_parsed_files_concurrent(
+    files_dir: Path,
+    workers: int = 8,
+) -> list[ParsedFile]:
+    """
+    Load all ParsedFile JSON files concurrently.
 
-    parsed_files: list[ParsedFile] = []
+    B-2 fix: replaces the serial ``for json_path in glob()`` loop with
+    a ThreadPoolExecutor. I/O is the bottleneck; threads release the GIL
+    during file reads so N threads ≈ N× throughput up to disk bandwidth.
 
+    Complexity: O(N / min(workers, N)) wall time instead of O(N).
+    """
     if not files_dir.exists():
         logger.warning("Parsed files directory not found: %s", files_dir)
         return []
 
-    for json_path in sorted(files_dir.glob("*.json")):
+    paths = sorted(files_dir.glob("*.json"))
+    if not paths:
+        return []
+
+    results: list[ParsedFile] = []
+    errors: list[str] = []
+
+    effective_workers = min(workers, len(paths))
+
+    with ThreadPoolExecutor(max_workers=effective_workers) as pool:
+        future_to_path = {
+            pool.submit(_load_one_parsed_file, p): p for p in paths
+        }
+        for future in as_completed(future_to_path):
+            path = future_to_path[future]
+            try:
+                pf = future.result()
+                if pf is not None:
+                    results.append(pf)
+            except Exception as exc:  # noqa: BLE001
+                msg = f"Failed to load {path}: {exc}"
+                logger.error(msg)
+                errors.append(msg)
+
+    # Restore deterministic order (as_completed is non-deterministic)
+    results.sort(key=lambda pf: pf.file_path)
+    return results
+
+
+def _load_one_parsed_file(json_path: Path) -> Optional[ParsedFile]:
+    """Load a single ParsedFile from disk (called in a thread pool)."""
+    try:
+        data = json.loads(json_path.read_text(encoding="utf-8"))
+        return _dict_to_parsed_file(data)
+    except Exception as exc:  # noqa: BLE001
+        logger.error("Failed to load parsed file %s: %s", json_path, exc)
+        return None
+
+
+def _create_chunks_concurrent(
+    parsed_files: list[ParsedFile],
+    chunker: Chunker,
+    owner: str,
+    repo_name: str,
+    workers: int = 4,
+    errors: Optional[list[str]] = None,
+) -> list[CodeChunk]:
+    """
+    Create CodeChunks for all parsed files concurrently.
+
+    B-3 fix: Chunker.create_chunks_from_file is stateless — safe to call
+    from multiple threads simultaneously.  ThreadPoolExecutor provides
+    I/O concurrency and overlaps CPU-bound token counting with GIL releases
+    from numpy/tiktoken C extensions.
+
+    Complexity: O(F / min(workers, N)) wall time, F = total functions.
+    """
+    if errors is None:
+        errors = []
+
+    all_chunks: list[CodeChunk] = []
+    effective_workers = min(workers, len(parsed_files))
+
+    def _chunk_one(pf: ParsedFile) -> list[CodeChunk]:
+        return chunker.create_chunks_from_file(pf, owner, repo_name)
+
+    with ThreadPoolExecutor(max_workers=effective_workers) as pool:
+        future_to_pf = {pool.submit(_chunk_one, pf): pf for pf in parsed_files}
+        done = 0
+        total = len(parsed_files)
+        for future in as_completed(future_to_pf):
+            pf = future_to_pf[future]
+            done += 1
+            if done % 50 == 0 or done == total:
+                logger.info("Chunking: %d/%d files", done, total)
+            try:
+                chunks = future.result()
+                all_chunks.extend(chunks)
+            except Exception as exc:  # noqa: BLE001
+                msg = f"Chunking failed for {pf.file_path}: {exc}"
+                logger.error(msg)
+                errors.append(msg)
+
+    return all_chunks
+
+
+# ===========================================================================
+# Retry-aware ChromaDB write — B-4 retry logic
+# ===========================================================================
+
+def _add_chunks_with_retry(
+    vector_store: VectorStore,
+    collection,
+    chunks: list[CodeChunk],
+    retries: int = 3,
+    delay: float = 1.0,
+) -> None:
+    """
+    Write chunks to ChromaDB with exponential-backoff retry.
+
+    Transient ChromaDB failures (HNSW index rebuild, file lock contention)
+    are retried up to *retries* times.  Delay doubles on each attempt.
+    """
+    import time as _time
+    attempt = 0
+    current_delay = delay
+    while True:
         try:
-            data = json.loads(json_path.read_text(encoding="utf-8"))
-            pf   = _dict_to_parsed_file(data)
-            parsed_files.append(pf)
-        except Exception as exc:  # noqa: BLE001
-            logger.error("Failed to load parsed file %s: %s", json_path, exc)
+            vector_store.add_chunks(collection, chunks)
+            return
+        except RuntimeError as exc:
+            # ENOSPC (disk full) — not retryable
+            if "Disk full" in str(exc):
+                raise
+            attempt += 1
+            if attempt > retries:
+                raise
+            logger.warning(
+                "ChromaDB write failed (attempt %d/%d): %s — retrying in %.1fs",
+                attempt, retries, exc, current_delay,
+            )
+            _time.sleep(current_delay)
+            current_delay *= 2   # exponential backoff
 
-    return parsed_files
 
+def _delete_chunks_from_chroma(
+    vector_store: VectorStore,
+    owner: str,
+    repo_name: str,
+    chunk_ids: list[str],
+    batch_size: int = 500,
+) -> None:
+    """
+    Delete stale chunk_ids from ChromaDB in batches.
+    Called for changed or deleted files before re-inserting new chunks.
+    """
+    try:
+        collection = vector_store.get_or_create_collection(owner, repo_name)
+        for start in range(0, len(chunk_ids), batch_size):
+            batch = chunk_ids[start : start + batch_size]
+            collection.delete(ids=batch)
+        logger.info("Deleted %d stale chunks from ChromaDB", len(chunk_ids))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not delete stale chunks: %s", exc)
+
+
+# ===========================================================================
+# Private loaders (unchanged from original; kept here for locality)
+# ===========================================================================
 
 def _dict_to_parsed_file(d: dict) -> ParsedFile:
     """Reconstruct a ParsedFile from a plain dict."""
@@ -398,11 +614,9 @@ def _dict_to_parsed_file(d: dict) -> ParsedFile:
 
 
 def _load_dependency_map(path: Path) -> DependencyMap:
-    """Load DependencyMap from dependency_map.json."""
     if not path.exists():
         logger.warning("dependency_map.json not found — using empty map")
         return DependencyMap(repo_owner="", repo_name="")
-
     d = json.loads(path.read_text(encoding="utf-8"))
     from parsing import DependencyEdge
 
@@ -428,11 +642,9 @@ def _load_dependency_map(path: Path) -> DependencyMap:
 
 
 def _load_call_graph(path: Path) -> CallGraph:
-    """Load CallGraph from call_graph.json."""
     if not path.exists():
         logger.warning("call_graph.json not found — using empty graph")
         return CallGraph(repo_owner="", repo_name="")
-
     d = json.loads(path.read_text(encoding="utf-8"))
     from parsing import CallEdge
 
@@ -458,7 +670,6 @@ def _load_call_graph(path: Path) -> CallGraph:
 
 
 def _load_json_safe(path: Path, default):
-    """Load JSON from path; return default on any error."""
     if not path.exists():
         logger.warning("%s not found — using default", path)
         return default
@@ -470,7 +681,6 @@ def _load_json_safe(path: Path, default):
 
 
 def _count_by_type(chunks: list[CodeChunk]) -> dict[str, int]:
-    """Count chunks by ChunkType.value."""
     counts: dict[str, int] = {}
     for c in chunks:
         key = c.chunk_type.value if hasattr(c.chunk_type, "value") else str(c.chunk_type)

@@ -15,7 +15,10 @@ Design decisions:
 from __future__ import annotations
 
 import time
-from typing import Optional
+from typing import Optional, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from chunking.embedding_cache import EmbeddingCache
 
 import numpy as np
 
@@ -95,37 +98,83 @@ class Embedder:
         self,
         chunks: list[CodeChunk],
         show_progress: bool = True,
+        cache: Optional["EmbeddingCache"] = None,
     ) -> list[CodeChunk]:
         """
-        Embed all chunks in batches. Returns the same list with .embedding
-        and .embedding_model populated.
+        Embed all chunks in batches, consulting *cache* first.
 
         Args:
             chunks:        List of CodeChunk objects to embed.
             show_progress: Log progress every 10 batches.
+            cache:         Optional EmbeddingCache.  Cache hits skip the model
+                           entirely; misses are embedded and then stored in cache.
 
         Returns:
-            The same list with embeddings populated.
+            The same list with .embedding and .embedding_model populated.
+
+        Throughput
+        ----------
+        Cold cache  (no cache):  O(N × embed_time)
+        Warm cache  (85% hits):  O(0.15N × embed_time) + O(N × cache_read)
         """
         if not chunks:
             return chunks
 
-        total         = len(chunks)
-        batch_size    = config.EMBEDDING_BATCH_SIZE
-        t_start       = time.monotonic()
-        embedded      = 0
-        batch_num     = 0
+        # ----------------------------------------------------------------
+        # Phase 1: resolve cache hits without touching the model
+        # ----------------------------------------------------------------
+        cache_hits   = 0
+        cache_misses: list[CodeChunk] = []
+
+        if cache is not None:
+            for chunk in chunks:
+                content = _prepare_content(chunk)
+                cached  = cache.get(content)
+                if cached is not None:
+                    chunk.embedding       = cached
+                    chunk.embedding_model = self._model_name
+                    cache_hits += 1
+                else:
+                    cache_misses.append(chunk)
+        else:
+            cache_misses = chunks
+
+        if cache_hits:
+            logger.info(
+                "EmbeddingCache: %d hits, %d misses (%.0f%% hit rate)",
+                cache_hits, len(cache_misses),
+                100.0 * cache_hits / len(chunks),
+            )
+
+        # ----------------------------------------------------------------
+        # Phase 2: batch-embed cache misses
+        # ----------------------------------------------------------------
+        to_embed = cache_misses
+        total    = len(to_embed)
+
+        if total == 0:
+            logger.info("All %d chunks resolved from cache — no model inference needed", len(chunks))
+            return chunks
+
+        batch_size = config.EMBEDDING_BATCH_SIZE
+        t_start    = time.monotonic()
+        embedded   = 0
+        batch_num  = 0
 
         for start in range(0, total, batch_size):
-            batch = chunks[start : start + batch_size]
+            batch    = to_embed[start : start + batch_size]
             contents = [_prepare_content(c) for c in batch]
 
-            # OOM-resilient encode
             embeddings = self._encode_with_retry(contents, batch_size)
 
             for chunk, emb in zip(batch, embeddings):
                 chunk.embedding       = emb.tolist()
                 chunk.embedding_model = self._model_name
+
+                # Populate cache for future runs
+                if cache is not None:
+                    content_str = _prepare_content(chunk)
+                    cache.put(content_str, chunk.embedding)
 
             embedded  += len(batch)
             batch_num += 1
@@ -133,7 +182,7 @@ class Embedder:
             if show_progress and (batch_num % 10 == 0 or embedded == total):
                 elapsed = time.monotonic() - t_start
                 logger.info(
-                    "Embedded %d/%d chunks (%.1fs elapsed)",
+                    "Embedded %d/%d miss-chunks (%.1fs elapsed)",
                     embedded, total, elapsed,
                 )
 

@@ -8,6 +8,7 @@ interface NavbarProps {
   setView: (view: 'hero' | 'ingestion' | 'workspace' | 'story') => void;
   isDark: boolean;
   toggleTheme: () => void;
+  activeRepoKey?: string;
 }
 
 export default function Navbar({
@@ -15,14 +16,15 @@ export default function Navbar({
   setView,
   isDark,
   toggleTheme,
+  activeRepoKey,
 }: NavbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
 
   const toggleMenu = () => setMenuOpen((v) => !v);
 
   // Dynamic layout colors depending on view mode and active theme state
-  const isNavColored = currentView === 'workspace';
-  const textColor = isNavColored ? 'var(--text-primary)' : isDark ? '#fff' : '#000';
+  const isNavColored = currentView === 'workspace' || currentView === 'story';
+  const textColor = isNavColored ? 'var(--text-primary)' : isDark ? '#ffffff' : '#09090b';
 
   return (
     <>
@@ -56,8 +58,9 @@ export default function Navbar({
           FIXED NAVBAR WITH GLASSMORPHIC FROSTING
           ============================================================ */}
       <nav
+        aria-label="Main Navigation"
         style={{
-          zIndex:         10,
+          zIndex:         1000,
           position:       'fixed',
           top:            0,
           left:           0,
@@ -65,47 +68,62 @@ export default function Navbar({
           display:        'flex',
           alignItems:     'center',
           justifyContent: 'space-between',
-          paddingLeft:    'clamp(20px, 5vw, 80px)',
-          paddingRight:   'clamp(20px, 5vw, 80px)',
-          paddingTop:     '14px',
-          paddingBottom:  '14px',
-          background:     isDark ? 'rgba(10, 10, 12, 0.45)' : 'rgba(255, 255, 255, 0.65)',
-          borderBottom:   isDark ? '1px solid rgba(255, 255, 255, 0.05)' : '1px solid rgba(0, 0, 0, 0.05)',
+          paddingLeft:    'clamp(20px, 4vw, 60px)',
+          paddingRight:   'clamp(20px, 4vw, 60px)',
+          paddingTop:     '12px',
+          paddingBottom:  '12px',
+          background:     isDark ? 'rgba(9, 9, 11, 0.75)' : 'rgba(255, 255, 255, 0.85)',
+          borderBottom:   isDark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid rgba(0, 0, 0, 0.08)',
           backdropFilter: 'blur(16px)',
           transition:     'all 0.4s cubic-bezier(0.4, 0, 0.2, 1)',
         }}
       >
-        {/* ── Logo with clean bold tech aesthetic ── */}
-        <div 
-          style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', transition: 'opacity 0.3s ease' }} 
-          onClick={() => setView('hero')}
-          onMouseEnter={(e) => (e.currentTarget.style.opacity = '0.85')}
-          onMouseLeave={(e) => (e.currentTarget.style.opacity = '1')}
-        >
-          <span
-            style={{
-              fontFamily:    'var(--font-heading)',
-              fontSize:      '18px',
-              letterSpacing: '-0.04em',
-              fontWeight:    700,
-              color:         textColor,
-              transition:    'color 0.4s cubic-bezier(0.4, 0, 0.2, 1)',
-            }}
+        {/* ── Logo + Breadcrumbs ── */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div 
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', transition: 'opacity 0.2s ease' }} 
+            onClick={() => setView('hero')}
+            onMouseEnter={(e) => (e.currentTarget.style.opacity = '0.8')}
+            onMouseLeave={(e) => (e.currentTarget.style.opacity = '1')}
+            tabIndex={0}
+            role="button"
+            aria-label="CodeAutopsy Home"
           >
-            CodeAutopsy<span style={{ color: '#3B82F6' }}>.</span>
-          </span>
+            <span
+              style={{
+                fontFamily:    'var(--font-heading)',
+                fontSize:      '18px',
+                letterSpacing: '-0.03em',
+                fontWeight:    800,
+                color:         textColor,
+              }}
+            >
+              CodeAutopsy<span style={{ color: '#3B82F6' }}>.</span>
+            </span>
+          </div>
+
+          {/* Breadcrumb Context (when viewing Workspace or Story) */}
+          {isNavColored && activeRepoKey && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: 'var(--text-secondary)' }}>
+              <span>/</span>
+              <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 500, color: 'var(--text-primary)' }}>
+                {activeRepoKey.replace('__', '/')}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* ── Desktop segmented glass nav dock (centered) ── */}
         <div
           className="desktop-nav"
+          role="menubar"
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: '4px',
-            background: isDark ? 'rgba(255, 255, 255, 0.03)' : 'rgba(0, 0, 0, 0.03)',
-            border: isDark ? '1px solid rgba(255, 255, 255, 0.06)' : '1px solid rgba(0, 0, 0, 0.05)',
-            padding: '5px',
+            background: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(0, 0, 0, 0.04)',
+            border: isDark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid rgba(0, 0, 0, 0.08)',
+            padding: '4px',
             borderRadius: '9999px',
             transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
           }}
@@ -116,6 +134,8 @@ export default function Navbar({
               <a
                 key={link}
                 href={`#${link.toLowerCase()}`}
+                role="menuitem"
+                aria-current={isActive ? 'page' : undefined}
                 onClick={(e) => {
                   e.preventDefault();
                   if (link === 'Story') {
@@ -132,11 +152,11 @@ export default function Navbar({
                   color: textColor,
                   textDecoration: 'none',
                   fontSize: '13px',
-                  fontWeight: isActive ? 700 : 500,
+                  fontWeight: isActive ? 600 : 500,
                   letterSpacing: '-0.01em',
                   padding: '6px 16px',
                   borderRadius: '9999px',
-                  background: isActive ? (isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.08)') : 'transparent',
+                  background: isActive ? (isDark ? 'rgba(255, 255, 255, 0.15)' : 'rgba(0, 0, 0, 0.10)') : 'transparent',
                   transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
                   opacity: isActive ? 1 : 0.75,
                   cursor: 'pointer',
@@ -160,40 +180,54 @@ export default function Navbar({
           })}
         </div>
 
-        {/* Right buttons row: Theme Toggles + CTA Button */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        {/* Right buttons row: Theme Toggles + Command Palette CTA Button */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           {/* Dark / Light Toggle */}
           <ThemeToggle isDark={isDark} toggleTheme={toggleTheme} />
 
-          {/* Premium Capsule CTA Button */}
-          <a
-            href="#try"
+          {/* ⌘K Command Palette Quick Launcher */}
+          <button
+            onClick={() => {
+              const event = new KeyboardEvent('keydown', { key: 'k', metaKey: true });
+              window.dispatchEvent(event);
+            }}
             className="desktop-cta"
+            aria-label="Open Command Palette (⌘K)"
             style={{
               fontSize: '13px',
-              fontWeight: 600,
-              color: isDark ? '#000000' : '#ffffff',
-              background: isDark ? '#ffffff' : '#000000',
-              textDecoration: 'none',
-              padding: '8px 20px',
+              fontWeight: 500,
+              color: isDark ? '#ffffff' : '#09090b',
+              background: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)',
+              border: isDark ? '1px solid rgba(255, 255, 255, 0.12)' : '1px solid rgba(0, 0, 0, 0.12)',
+              padding: '6px 14px',
               borderRadius: '9999px',
-              transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.06)',
+              cursor: 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
-              justifyContent: 'center',
+              gap: '8px',
+              transition: 'all 0.2s ease',
             }}
-            onMouseEnter={e => {
-              e.currentTarget.style.transform = 'translateY(-1.5px)';
-              e.currentTarget.style.boxShadow = '0 6px 18px rgba(59, 130, 246, 0.25)';
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.1)';
             }}
-            onMouseLeave={e => {
-              e.currentTarget.style.transform = 'translateY(0)';
-              e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.06)';
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)';
             }}
           >
-            Try it free
-          </a>
+            <span>Search</span>
+            <kbd
+              style={{
+                fontSize: '11px',
+                fontFamily: 'var(--font-mono)',
+                padding: '2px 5px',
+                borderRadius: '4px',
+                background: isDark ? 'rgba(255, 255, 255, 0.15)' : 'rgba(0, 0, 0, 0.12)',
+                color: isDark ? '#a1a1aa' : '#71717a',
+              }}
+            >
+              ⌘K
+            </kbd>
+          </button>
         </div>
 
         {/* ── Mobile hamburger (hidden below 900px breakpoint) ── */}

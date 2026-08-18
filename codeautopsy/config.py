@@ -397,6 +397,57 @@ CHROMA_COLLECTION_PREFIX: str = "codeautopsy"
 # Full collection name format: codeautopsy__{owner}__{repo}
 
 # ---------------------------------------------------------------------------
+# Phase 3 Scaling — Concurrency
+# ---------------------------------------------------------------------------
+# Number of threads for concurrent file loading (I/O-bound).
+# Rule of thumb: 4–8 for SSD, 16–32 for NFS/network storage, 1 to disable.
+PHASE3_IO_WORKERS: int = 8
+
+# Number of threads for concurrent chunk creation (CPU-bound; Chunker is stateless).
+# Set to 1 to disable parallelism (useful for debugging or low-RAM environments).
+# Note: Python GIL means threads share one CPU core for pure-Python work.
+# For true CPU parallelism on large monorepos, switch to ProcessPoolExecutor.
+PHASE3_CHUNK_WORKERS: int = 4
+
+# ---------------------------------------------------------------------------
+# Phase 3 Scaling — Incremental / Differential Chunking
+# ---------------------------------------------------------------------------
+# When True, only files whose SHA changed since the last run are re-chunked.
+# Set to False to always process all files (equivalent to --force but for chunking only).
+PHASE3_INCREMENTAL: bool = True
+
+# Filename for the SQLite chunk registry inside each repo's chunks/ directory.
+PHASE3_REGISTRY_FILENAME: str = "chunk_registry.db"
+
+# ---------------------------------------------------------------------------
+# Phase 3 Scaling — Embedding Cache
+# ---------------------------------------------------------------------------
+# Whether to use the persistent embedding cache (sha256(content) → vector).
+EMBEDDING_CACHE_ENABLED: bool = True
+
+# SQLite file for the shared embedding cache (one file, shared across all repos).
+EMBEDDING_CACHE_PATH: str = str(_PACKAGE_ROOT / "data" / "embedding_cache.db")
+
+# Maximum number of cached embeddings before LRU eviction triggers.
+# 50,000 entries × ~1.5KB each = ~75MB of SQLite data.
+EMBEDDING_CACHE_MAX_ENTRIES: int = 50_000
+
+# ---------------------------------------------------------------------------
+# Phase 3 Scaling — Retry Logic for ChromaDB writes
+# ---------------------------------------------------------------------------
+# Number of retry attempts for transient ChromaDB write failures.
+PHASE3_CHROMA_WRITE_RETRIES: int = 3
+
+# Delay (seconds) between ChromaDB write retries.  Doubles on each retry (exponential backoff).
+PHASE3_CHROMA_RETRY_DELAY: float = 1.0
+
+# ---------------------------------------------------------------------------
+# Phase 3 Scaling — Telemetry
+# ---------------------------------------------------------------------------
+# Filename written to chunks/ directory after each pipeline run.
+PHASE3_METRICS_FILENAME: str = "pipeline_metrics.json"
+
+# ---------------------------------------------------------------------------
 # Content templates — used by chunker.py to build chunk text
 # Fill {placeholders} are replaced by _fill_template()
 # ---------------------------------------------------------------------------

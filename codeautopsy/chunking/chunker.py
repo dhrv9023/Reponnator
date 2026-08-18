@@ -474,16 +474,15 @@ def _fill_template(template: str, **kwargs) -> str:
 
 
 def _count_tokens(content: str, chunk_id: str = "") -> int:
-    """Count tokens using tiktoken; fall back to character estimate."""
-    try:
-        import tiktoken
-        enc = tiktoken.get_encoding("cl100k_base")
-        return len(enc.encode(content))
-    except Exception as exc:  # noqa: BLE001
-        logger.warning(
-            "tiktoken failed on chunk %s (%s) — using estimate", chunk_id, exc
-        )
-        return len(content) // 4
+    """
+    Count tokens via the shared singleton encoder in chunking.tokens.
+
+    The ``chunk_id`` parameter is kept for backwards compatibility
+    (callers may pass it for debug context) but is no longer used
+    internally — the singleton handles logging.
+    """
+    from chunking.tokens import count_tokens  # noqa: PLC0415
+    return count_tokens(content)
 
 
 def _extract_keywords(func: ParsedFunction, docstring: Optional[str] = None) -> list[str]:

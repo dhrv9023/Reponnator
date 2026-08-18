@@ -370,38 +370,44 @@ class TestRepponatorPromptBuilder:
 
 class TestJobManagerSQLite:
     """
-    Verifies that the new SQLite-backed JobManager persists data across
-    re-instantiation — the core correctness property that the old in-memory
-    dict could not provide.
+    Verifies that the SQLite-backed JobManager correctly persists data across
+    re-instantiation — the core correctness property the old in-memory dict
+    could not provide.
 
-    Each test gets an isolated temp DB path. We inject it by importing the
-    module via sys.modules (which gives the actual module object, not the
-    singleton instance) and replacing _DB_PATH with monkeypatch.
+    Isolation strategy
+    ------------------
+    Each test gets a fresh temp DB path via ``unittest.mock.patch`` on the
+    dotted module attribute string ``"api.services.job_manager._DB_PATH"``.
+    This is the canonical approach (used at Google/Meta scale):
+
+        with mock.patch("api.services.job_manager._DB_PATH", tmp_path / "test.db"):
+            ...
+
+    It is stable regardless of import order or module caching state, and
+    does not depend on ``sys.modules`` being populated before the fixture runs.
     """
 
     @pytest.fixture(autouse=True)
-    def _isolated_db(self, tmp_path, monkeypatch):
+    def _isolated_db(self, tmp_path):
         """
-        Redirect the SQLite DB to a fresh temp file for each test.
+        Redirect the SQLite DB to a private temp file for the duration of each test.
 
-        We use sys.modules to get the actual module object — the `import X as Y`
-        alias in the fixture body would also work, but sys.modules is unambiguous
-        and avoids any confusion with the module-level `job_manager` singleton.
+        Uses ``unittest.mock.patch`` with the full dotted attribute path — the
+        canonical, import-order-independent strategy for patching module globals.
         """
-        import importlib
-        import sys
+        from unittest.mock import patch
+        db_file = tmp_path / "test_jobs.db"
+        with patch("api.services.job_manager._DB_PATH", db_file):
+            yield db_file   # yield the path so individual tests can access it
 
-        # Ensure the module is imported
-        import api.services.job_manager  # noqa: F401
-
-        mod = sys.modules["api.services.job_manager"]
-        monkeypatch.setattr(mod, "_DB_PATH", tmp_path / "test_jobs.db")
-        yield
+    # ------------------------------------------------------------------
+    # Core persistence invariant
+    # ------------------------------------------------------------------
 
     def test_job_persists_across_re_instantiation(self):
         """
-        The key invariant: a job created by one JobManager instance must be
-        readable by a freshly-created second instance (simulating a server restart).
+        A job created by one JobManager instance must be readable by a freshly
+        constructed second instance — the server-restart scenario.
         """
         from api.services.job_manager import JobManager
 
@@ -409,16 +415,19 @@ class TestJobManagerSQLite:
             mgr1   = JobManager()
             job_id = await mgr1.create_job(phase="ingest", repo_key="owner__repo")
 
-            # Simulate server restart — new Python object, same DB file
-            mgr2 = JobManager()
+            mgr2 = JobManager()   # new Python object, same DB file
             job  = await mgr2.get_job(job_id)
 
-            assert job is not None, "Job must survive re-instantiation"
-            assert job.job_id == job_id
+            assert job is not None,          "Job must survive re-instantiation"
+            assert job.job_id  == job_id,    "job_id must round-trip cleanly"
             assert job.repo_key == "owner__repo"
-            assert job.phase == "ingest"
+            assert job.phase    == "ingest"
 
         asyncio.run(_run())
+
+    # ------------------------------------------------------------------
+    # Create
+    # ------------------------------------------------------------------
 
     def test_create_job_returns_unique_ids(self):
         from api.services.job_manager import JobManager
@@ -427,31 +436,93 @@ class TestJobManagerSQLite:
             mgr = JobManager()
             id1 = await mgr.create_job(phase="parse", repo_key="a__b")
             id2 = await mgr.create_job(phase="parse", repo_key="a__b")
-            assert id1 != id2
+            assert id1 != id2, "Each create_job call must return a distinct UUID"
 
         asyncio.run(_run())
 
-    def test_mark_complete_updates_status(self):
+    def test_create_job_initial_status_is_queued(self):
+        from api.services.job_manager import JobManager, JobStatus
+
+        async def _run():
+            mgr    = JobManager()
+            job_id = await mgr.create_job(phase="parse", repo_key="a__b")
+            job    = await mgr.get_job(job_id)
+            assert job.status           == JobStatus.QUEUED
+            assert job.progress_percent == 0
+            assert job.started_at       is None
+            assert job.completed_at     is None
+            assert job.error            is None
+
+        asyncio.run(_run())
+
+    # ------------------------------------------------------------------
+    # Status transitions
+    # ------------------------------------------------------------------
+
+    def test_mark_complete_requires_running_state(self):
+        """
+        mark_complete on a QUEUED (never started) job must be a no-op.
+        The status must remain QUEUED — not silently corrupted to COMPLETE.
+        """
         from api.services.job_manager import JobManager, JobStatus
 
         async def _run():
             mgr    = JobManager()
             job_id = await mgr.create_job(phase="chunk", repo_key="x__y")
+            # Deliberately skip start_job — job is still QUEUED
             await mgr.mark_complete(job_id)
 
             job = await mgr.get_job(job_id)
-            assert job.status == JobStatus.COMPLETE
-            assert job.progress_percent == 100
-            assert job.completed_at is not None
+            assert job.status != JobStatus.COMPLETE, (
+                "mark_complete on a QUEUED job must be a no-op (status guard)"
+            )
+            assert job.status == JobStatus.QUEUED
 
         asyncio.run(_run())
 
-    def test_mark_failed_stores_error_message(self):
+    def test_mark_complete_updates_status_after_start(self):
+        """Happy path: QUEUED → RUNNING → COMPLETE."""
+        from api.services.job_manager import JobManager, JobStatus
+
+        async def _run():
+            mgr    = JobManager()
+            job_id = await mgr.create_job(phase="chunk", repo_key="x__y")
+            await mgr.start_job(job_id)
+            await mgr.mark_complete(job_id)
+
+            job = await mgr.get_job(job_id)
+            assert job.status           == JobStatus.COMPLETE
+            assert job.progress_percent == 100
+            assert job.completed_at     is not None
+
+        asyncio.run(_run())
+
+    def test_mark_failed_requires_running_state(self):
+        """mark_failed on a QUEUED job must be a no-op (status guard)."""
         from api.services.job_manager import JobManager, JobStatus
 
         async def _run():
             mgr    = JobManager()
             job_id = await mgr.create_job(phase="qa", repo_key="err__repo")
+            # Skip start_job — still QUEUED
+            await mgr.mark_failed(job_id, "premature failure")
+
+            job = await mgr.get_job(job_id)
+            assert job.status != JobStatus.FAILED, (
+                "mark_failed on a QUEUED job must be a no-op (status guard)"
+            )
+            assert job.error is None
+
+        asyncio.run(_run())
+
+    def test_mark_failed_stores_error_after_start(self):
+        """Happy path: QUEUED → RUNNING → FAILED with error stored."""
+        from api.services.job_manager import JobManager, JobStatus
+
+        async def _run():
+            mgr    = JobManager()
+            job_id = await mgr.create_job(phase="qa", repo_key="err__repo")
+            await mgr.start_job(job_id)
             await mgr.mark_failed(job_id, "Out of memory during embedding")
 
             job = await mgr.get_job(job_id)
@@ -459,6 +530,29 @@ class TestJobManagerSQLite:
             assert "Out of memory" in job.error
 
         asyncio.run(_run())
+
+    def test_double_mark_complete_is_idempotent(self):
+        """
+        Calling mark_complete twice on the same job must not corrupt the record.
+        The second call must be a no-op (the job is already COMPLETE, not RUNNING).
+        """
+        from api.services.job_manager import JobManager, JobStatus
+
+        async def _run():
+            mgr    = JobManager()
+            job_id = await mgr.create_job(phase="story", repo_key="a__b")
+            await mgr.start_job(job_id)
+            await mgr.mark_complete(job_id)
+            await mgr.mark_complete(job_id)   # second call — must be a no-op
+
+            job = await mgr.get_job(job_id)
+            assert job.status == JobStatus.COMPLETE
+
+        asyncio.run(_run())
+
+    # ------------------------------------------------------------------
+    # Progress
+    # ------------------------------------------------------------------
 
     def test_update_progress_clamps_to_0_100(self):
         from api.services.job_manager import JobManager
@@ -469,13 +563,17 @@ class TestJobManagerSQLite:
 
             await mgr.update_progress(job_id, percent=150, step="overflow test")
             job = await mgr.get_job(job_id)
-            assert job.progress_percent == 100
+            assert job.progress_percent == 100, "percent > 100 must clamp to 100"
 
             await mgr.update_progress(job_id, percent=-10)
             job = await mgr.get_job(job_id)
-            assert job.progress_percent == 0
+            assert job.progress_percent == 0, "percent < 0 must clamp to 0"
 
         asyncio.run(_run())
+
+    # ------------------------------------------------------------------
+    # List / filter
+    # ------------------------------------------------------------------
 
     def test_list_jobs_filters_by_repo_key(self):
         from api.services.job_manager import JobManager
@@ -493,6 +591,10 @@ class TestJobManagerSQLite:
             assert len(jobs_b) == 1
 
         asyncio.run(_run())
+
+    # ------------------------------------------------------------------
+    # Duplicate detection
+    # ------------------------------------------------------------------
 
     def test_check_running_job_detects_active_job(self):
         from api.services.job_manager import JobManager
@@ -521,6 +623,24 @@ class TestJobManagerSQLite:
 
         asyncio.run(_run())
 
+    def test_check_running_job_detects_queued_job(self):
+        """A QUEUED (not-yet-started) job is also 'active' and must be detected."""
+        from api.services.job_manager import JobManager
+
+        async def _run():
+            mgr    = JobManager()
+            job_id = await mgr.create_job(phase="parse", repo_key="owner__repo")
+            # No start_job — still QUEUED
+
+            found = await mgr.check_running_job(phase="parse", repo_key="owner__repo")
+            assert found == job_id, "QUEUED job must be detected as active"
+
+        asyncio.run(_run())
+
+    # ------------------------------------------------------------------
+    # Read — unknown ID
+    # ------------------------------------------------------------------
+
     def test_get_job_returns_none_for_unknown_id(self):
         from api.services.job_manager import JobManager
 
@@ -531,24 +651,26 @@ class TestJobManagerSQLite:
 
         asyncio.run(_run())
 
-    def test_cleanup_removes_old_completed_jobs(self):
-        """Cleanup must not touch QUEUED/RUNNING jobs, only terminal states."""
-        import sys
+    # ------------------------------------------------------------------
+    # Cleanup
+    # ------------------------------------------------------------------
+
+    def test_cleanup_removes_old_completed_jobs(self, _isolated_db):
+        """Cleanup must delete old terminal-state jobs but never active ones."""
         import aiosqlite
         from datetime import datetime, timedelta
         from api.services.job_manager import JobManager, JobStatus
 
-        # Get the actual module object (not the singleton) outside the async fn
-        jm_mod = sys.modules["api.services.job_manager"]
+        db_path = _isolated_db  # the temp path yielded by the fixture
 
         async def _run():
             mgr    = JobManager()
             job_id = await mgr.create_job(phase="ingest", repo_key="old__repo")
+            await mgr.start_job(job_id)
             await mgr.mark_complete(job_id)
 
             # Backdate created_at to 48 hours ago directly in SQLite
-            old_ts  = (datetime.now() - timedelta(hours=48)).isoformat()
-            db_path = jm_mod._DB_PATH
+            old_ts = (datetime.now() - timedelta(hours=48)).isoformat()
             async with aiosqlite.connect(db_path) as conn:
                 await conn.execute(
                     "UPDATE jobs SET created_at=? WHERE job_id=?",
@@ -559,8 +681,61 @@ class TestJobManagerSQLite:
             await mgr.cleanup_old_jobs(max_age_hours=24)
 
             job = await mgr.get_job(job_id)
-            assert job is None, "Old completed job must be deleted by cleanup"
+            assert job is None, "Old completed job must be removed by cleanup"
 
         asyncio.run(_run())
 
+    def test_cleanup_preserves_active_jobs(self, _isolated_db):
+        """Cleanup must never delete QUEUED or RUNNING jobs regardless of age."""
+        import aiosqlite
+        from datetime import datetime, timedelta
+        from api.services.job_manager import JobManager, JobStatus
 
+        db_path = _isolated_db
+
+        async def _run():
+            mgr      = JobManager()
+            queued_id = await mgr.create_job(phase="parse", repo_key="active__repo")
+            running_id = await mgr.create_job(phase="chunk", repo_key="active__repo")
+            await mgr.start_job(running_id)
+
+            # Backdate both jobs to 48 hours ago
+            old_ts = (datetime.now() - timedelta(hours=48)).isoformat()
+            async with aiosqlite.connect(db_path) as conn:
+                await conn.execute(
+                    "UPDATE jobs SET created_at=? WHERE job_id IN (?, ?)",
+                    (old_ts, queued_id, running_id),
+                )
+                await conn.commit()
+
+            await mgr.cleanup_old_jobs(max_age_hours=24)
+
+            assert await mgr.get_job(queued_id)  is not None, "QUEUED job must survive cleanup"
+            assert await mgr.get_job(running_id) is not None, "RUNNING job must survive cleanup"
+
+        asyncio.run(_run())
+
+    # ------------------------------------------------------------------
+    # Error handling
+    # ------------------------------------------------------------------
+
+    def test_storage_error_raised_on_bad_db_path(self, tmp_path):
+        """
+        If _DB_PATH points to a location that cannot be written (e.g. a
+        directory instead of a file), JobStorageError must be raised — not
+        a raw aiosqlite.OperationalError.
+        """
+        from unittest.mock import patch
+        from api.services.job_manager import JobManager, JobStorageError
+
+        # A directory path is not a valid SQLite file — causes OperationalError
+        bad_path = tmp_path / "is_a_directory"
+        bad_path.mkdir()
+
+        async def _run():
+            with patch("api.services.job_manager._DB_PATH", bad_path):
+                mgr = JobManager()
+                with pytest.raises(JobStorageError):
+                    await mgr.create_job(phase="test", repo_key="bad__path")
+
+        asyncio.run(_run())
