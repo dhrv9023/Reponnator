@@ -116,6 +116,20 @@ def get_logger(name: str) -> logging.Logger:
     return logger
 
 
+def release_log_file(log_file: Path) -> None:
+    """Detach and close the file handler for *log_file*, if one is open."""
+    global _active_log_file
+    fh = _file_handlers.pop(str(log_file), None)
+    if fh is None:
+        return
+    for existing_logger in list(logging.Logger.manager.loggerDict.values()):
+        if isinstance(existing_logger, logging.Logger) and fh in existing_logger.handlers:
+            existing_logger.removeHandler(fh)
+    fh.close()
+    if _active_log_file == log_file:
+        _active_log_file = None
+
+
 def configure_for_repo(repo_folder: Path) -> None:
     """
     Set up logging so all subsequent loggers also write to the repo's fetch.log.
@@ -126,6 +140,10 @@ def configure_for_repo(repo_folder: Path) -> None:
         repo_folder: Root folder for the repo  (e.g. data/repos/pallets__flask/).
     """
     log_file = repo_folder / "fetch.log"
+    # One repo log at a time: earlier handlers would otherwise keep receiving
+    # this repo's records and keep their files locked (Windows can't rename them).
+    for path_str in list(_file_handlers):
+        release_log_file(Path(path_str))
     set_log_file(log_file)
 
     # Flush any existing loggers to also write to the new file handler

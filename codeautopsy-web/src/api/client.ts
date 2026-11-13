@@ -94,6 +94,8 @@ export interface StoryResponse {
   model_used: string;
   generation_duration_seconds: number;
   tokens_used: number;
+  purpose_confidence?: '' | 'high' | 'medium' | 'low';
+  purpose_evidence?: string;
 }
 
 export interface Citation {

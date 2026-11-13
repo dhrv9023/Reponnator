@@ -141,6 +141,8 @@ class StoryResponse(BaseModel):
     model_used: str
     generation_duration_seconds: float
     tokens_used: int
+    purpose_confidence: str = Field("", description="high | medium | low; empty for older stories")
+    purpose_evidence: str = ""
 
 
 class HealthResponse(BaseModel):

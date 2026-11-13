@@ -19,7 +19,12 @@ from typing import Any, Optional
 from github.Repository import Repository
 
 from config import MAX_REPO_FILES, MAX_TOTAL_SIZE_BYTES
-from ingestion.file_filter import get_file_language, is_likely_binary, should_fetch_file
+from ingestion.file_filter import (
+    get_doc_file_label,
+    get_file_language,
+    is_likely_binary,
+    should_fetch_file,
+)
 from ingestion.github_client import (
     GitHubClient,
     GitHubClientError,
@@ -246,7 +251,7 @@ def fetch_repository(
                 size_bytes=size_bytes,
             )
 
-        language   = get_file_language(path) or "Unknown"
+        language   = get_file_language(path) or get_doc_file_label(path) or "Unknown"
         actual_size = len(content.encode("utf-8"))
         return FetchedFile(
             path=path,

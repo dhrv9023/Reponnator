@@ -8,7 +8,7 @@ via the master :func:`should_fetch_file` function.
 Filter ordering (first failing check wins):
   1. Ignored directory in path
   2. Ignored filename glob pattern
-  3. Not a supported code file extension
+  3. Not a supported code file extension (root READMEs / manifests exempt)
   4. Exceeds per-file size limit
   5. Binary content check (applied after content is fetched)
 """
@@ -22,9 +22,11 @@ from config import (
     IGNORED_DIRECTORIES,
     IGNORED_FILE_PATTERNS,
     MAX_FILE_SIZE_BYTES,
+    DOC_AND_MANIFEST_FILES,
     BINARY_DETECTION_SAMPLE_BYTES,
     BINARY_NULL_BYTE_THRESHOLD,
     BINARY_NONPRINTABLE_THRESHOLD,
+    is_doc_or_manifest_file,
 )
 from utils.logger import get_logger
 
@@ -178,6 +180,10 @@ def should_fetch_file(path: str, size_bytes: int) -> tuple[bool, str]:
         >>> should_fetch_file("src/app.min.js", 512)
         (False, "ignored pattern: *.min.js")
         >>> should_fetch_file("README.md", 2048)
+        (True, "ok")
+        >>> should_fetch_file("docs/guide/README.md", 2048)
+        (False, "unsupported extension: .md")
+        >>> should_fetch_file("CHANGELOG.md", 2048)
         (False, "unsupported extension: .md")
         >>> should_fetch_file("src/models/user.py", 3000)
         (True, "ok")
@@ -202,8 +208,9 @@ def should_fetch_file(path: str, size_bytes: int) -> tuple[bool, str]:
             logger.debug("SKIP %r — %s", path, reason)
             return False, reason
 
-    # 3. Unsupported extension
-    if not is_supported_code_file(path):
+    # 3. Unsupported extension — root-level READMEs and manifests are let
+    #    through: they state the project's purpose, which code alone cannot.
+    if not is_supported_code_file(path) and not is_doc_or_manifest_file(path):
         suffix = PurePosixPath(path).suffix or "(no extension)"
         reason = f"unsupported extension: {suffix}"
         logger.debug("SKIP %r — %s", path, reason)
@@ -219,6 +226,19 @@ def should_fetch_file(path: str, size_bytes: int) -> tuple[bool, str]:
         return False, reason
 
     return True, "ok"
+
+
+def get_doc_file_label(path: str) -> Optional[str]:
+    """
+    Return a display label (e.g. ``"Markdown"``, ``"TOML"``) for a README or
+    package manifest, or ``None`` if *path* is not one.
+
+    Deliberately separate from :func:`get_file_language` so docs never count
+    toward language statistics or reach a Tree-sitter parser.
+    """
+    if not is_doc_or_manifest_file(path):
+        return None
+    return DOC_AND_MANIFEST_FILES[PurePosixPath(path).name.lower()]
 
 
 # ---------------------------------------------------------------------------

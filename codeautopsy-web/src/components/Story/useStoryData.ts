@@ -28,6 +28,8 @@ export interface ArchitecturalStory {
   design_tensions: string;
   founding_metaphor: string;
   verdict: string;
+  purpose_confidence?: '' | 'high' | 'medium' | 'low';
+  purpose_evidence?: string;
 }
 
 export interface StoryMetadata {
@@ -116,6 +118,8 @@ export function useStoryData(repoKey = "pallets__itsdangerous"): UseStoryDataRet
           design_tensions:    storyDetails.design_tensions    || "No design tensions identified.",
           founding_metaphor:  storyDetails.founding_metaphor  || "",
           verdict:            storyDetails.verdict            || "No verdict available.",
+          purpose_confidence: storyDetails.purpose_confidence || "",
+          purpose_evidence:   storyDetails.purpose_evidence   || "",
         });
 
         setMeta({
@@ -151,7 +155,7 @@ export function useStoryData(repoKey = "pallets__itsdangerous"): UseStoryDataRet
         } else if (isNetworkError) {
           // Server is offline for a real user repo → show clear offline error
           console.warn(`Backend offline while loading '${repoKey}'.`);
-          setError(`Cannot reach the backend server. Start it with:\n\ncd codeautopsy && source venv/bin/activate && python3 -m uvicorn api.main:app --reload --port 8000`);
+          setError(`Cannot reach the backend server. Start it from the codeautopsy folder with:\n\nvenv/bin/python -m uvicorn api.main:app --reload --port 8000\n(Windows: venv\\Scripts\\python -m uvicorn api.main:app --reload --port 8000)`);
           setStory(null);
           setMeta(null);
         } else {

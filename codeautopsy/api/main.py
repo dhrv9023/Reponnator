@@ -11,6 +11,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 
+from utils.tls import use_system_trust_store
+
+use_system_trust_store()
+
 # Load environment variables
 load_dotenv(Path(__file__).parent.parent / ".env")
 

@@ -37,6 +37,15 @@ class StoryContext:
     languages_breakdown: str = ""
     # Actual source code excerpts — each entry: {path, language, content}
     file_contents: list[dict] = field(default_factory=list)
+    # Cleaned README text — the strongest signal of what the project is for
+    readme_excerpt: str = ""
+    # Package manifests — each entry: {path, content}
+    project_manifests: list[dict] = field(default_factory=list)
+    topics: list[str] = field(default_factory=list)
+    homepage: str = ""
+    readme_quality: str = "missing"  # "missing" | "thin" | "substantive"
+    # Purpose evidence from the code: docstrings, routes, CLI help, libraries, layout
+    code_clues: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -59,6 +68,8 @@ class ArchitecturalStory:
     design_tensions: str = ""     # 2-3 sentences
     founding_metaphor: str = ""   # One vivid metaphor
     verdict: str = ""             # 2 sentences
+    purpose_confidence: str = ""  # "high" | "medium" | "low"; "" for stories generated before this field
+    purpose_evidence: str = ""    # what project_summary rests on
 
 
 @dataclass

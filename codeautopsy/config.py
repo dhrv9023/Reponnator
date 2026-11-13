@@ -54,6 +54,46 @@ EXTENSION_TO_LANGUAGE: dict[str, str] = {
 }
 
 # ---------------------------------------------------------------------------
+# Project docs & manifests — fetched so the story engine knows what the
+# project is *for*. Kept separate from SUPPORTED_EXTENSIONS because that dict
+# drives Tree-sitter language selection; these files are never parsed.
+# Maps lowercase filename → label stored as the file's "language" in manifest.json.
+# ---------------------------------------------------------------------------
+DOC_AND_MANIFEST_FILES: dict[str, str] = {
+    "readme.md":        "Markdown",
+    "readme.markdown":  "Markdown",
+    "readme.rst":       "reStructuredText",
+    "readme.txt":       "Text",
+    "readme":           "Text",
+    "package.json":     "JSON",
+    "composer.json":    "JSON",
+    "pyproject.toml":   "TOML",
+    "cargo.toml":       "TOML",
+    "setup.cfg":        "INI",
+    "requirements.txt": "Text",
+    "go.mod":           "Go Module",
+    "pom.xml":          "XML",
+    "build.gradle":     "Gradle",
+    "build.gradle.kts": "Gradle",
+    "gemfile":          "Ruby Gemfile",
+    "pubspec.yaml":     "YAML",
+}
+README_FILENAMES: frozenset[str] = frozenset(
+    name for name in DOC_AND_MANIFEST_FILES if name.startswith("readme")
+)
+# Root plus one directory level (monorepo sub-projects); deeper READMEs are
+# usually examples or vendored packages.
+MAX_DOC_DEPTH: int = 1
+
+
+def is_doc_or_manifest_file(path: str) -> bool:
+    """True for a root-level (or one-deep) README / package manifest."""
+    p = Path(path.replace("\\", "/"))
+    if len(p.parts) - 1 > MAX_DOC_DEPTH:
+        return False
+    return p.name.lower() in DOC_AND_MANIFEST_FILES
+
+# ---------------------------------------------------------------------------
 # Directory names that are always ignored (matched against any path component)
 # ---------------------------------------------------------------------------
 IGNORED_DIRECTORIES: frozenset[str] = frozenset({
@@ -509,7 +549,13 @@ LLM_PROVIDER: str = "gemini"           # "ollama", "gemini", or "groq" (default:
 OLLAMA_BASE_URL: str = "http://localhost:11434"
 OLLAMA_MODEL: str = "mistral"          # or "codellama", "llama3"
                                        # Read from .env: OLLAMA_MODEL
-GEMINI_MODEL: str = "gemini-flash-latest"  # Free tier model (stable)
+# Pinned: the "-latest" alias moves between models and was returning 503s.
+# Override with GEMINI_MODEL in .env.
+GEMINI_MODEL: str = "gemini-2.5-flash"
+# Gemini 2.5 models spend hidden "thinking" tokens out of max_output_tokens
+# (2,303 of a 2,400 budget on a measured story run), truncating answers.
+# This headroom is added on top of every caller's visible-answer budget.
+GEMINI_THINKING_HEADROOM_TOKENS: int = 8192
 GEMINI_RPM_LIMIT: int = 15             # Gemini free tier rate limit
 GROQ_MODEL: str = "llama-3.3-70b-versatile" # Default Groq model
 

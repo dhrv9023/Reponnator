@@ -2,6 +2,7 @@
 api/routers/story.py — Story generation endpoints (Phase 7)
 """
 
+import asyncio
 import logging
 import json
 from pathlib import Path
@@ -29,7 +30,8 @@ async def run_story_job(job_id: str, repo_key: str, force: bool):
         repo_folder = DATA_DIR / repo_key
         
         # Generate story
-        story, metadata = generate_architectural_story(repo_folder, force=force)
+        # Blocking work runs in a thread so the event loop keeps serving job polls.
+        story, metadata = await asyncio.to_thread(generate_architectural_story, repo_folder, force=force)
         
         await job_manager.update_progress(job_id, 100, "Complete")
         await job_manager.mark_complete(job_id)
@@ -105,5 +107,7 @@ async def get_story(repo_key: str):
         verdict=story_data.get('verdict', ''),
         model_used=metadata.get('model_used', ''),
         generation_duration_seconds=metadata.get('generation_duration_seconds', 0),
-        tokens_used=metadata.get('prompt_tokens', 0) + metadata.get('completion_tokens', 0)
+        tokens_used=metadata.get('prompt_tokens', 0) + metadata.get('completion_tokens', 0),
+        purpose_confidence=story_data.get('purpose_confidence', ''),
+        purpose_evidence=story_data.get('purpose_evidence', ''),
     )

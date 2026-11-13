@@ -179,8 +179,11 @@ class TestFileFilter:
         assert "min.js" in reason.lower() or "pattern" in reason.lower()
 
     def test_markdown_rejected(self):
+        # The root README is now fetched deliberately (it states the project's
+        # purpose for the story engine); other markdown files are still rejected.
         from ingestion.file_filter import should_fetch_file
-        ok, reason = should_fetch_file("README.md", 2048)
+        assert should_fetch_file("README.md", 2048) == (True, "ok")
+        ok, reason = should_fetch_file("CHANGELOG.md", 2048)
         assert not ok
         assert "extension" in reason
 
@@ -374,6 +377,44 @@ class TestLanguageDetector:
 # ===========================================================================
 # storage tests (in-memory / temp-dir)
 # ===========================================================================
+
+class TestRawFileFetch:
+    """File contents come from raw.githubusercontent.com, not the rate-limited API."""
+
+    def _client(self):
+        from ingestion.github_client import GitHubClient
+        client = GitHubClient.__new__(GitHubClient)
+        client._token = None
+        client._rate_limiter = None
+        return client
+
+    def test_raw_content_used_without_api_call(self, monkeypatch):
+        from unittest.mock import MagicMock
+        import ingestion.github_client as gc
+
+        response = MagicMock(status_code=200, content="x = 1\r\n".encode())
+        get = MagicMock(return_value=response)
+        monkeypatch.setattr(gc.requests, "get", get)
+        repo = MagicMock(full_name="o/r")
+
+        assert self._client().get_file_content(repo, "src/a b.py", "main") == "x = 1\n"
+        assert get.call_args.args[0] == "https://raw.githubusercontent.com/o/r/main/src/a%20b.py"
+        repo.get_contents.assert_not_called()
+
+    def test_falls_back_to_contents_api(self, monkeypatch):
+        import base64
+        from unittest.mock import MagicMock
+        import ingestion.github_client as gc
+
+        monkeypatch.setattr(gc.requests, "get", MagicMock(return_value=MagicMock(status_code=404)))
+        repo = MagicMock(full_name="o/private")
+        repo.get_contents.return_value = MagicMock(
+            size=6, encoding="base64", content=base64.b64encode(b"y = 2\n").decode()
+        )
+
+        assert self._client().get_file_content(repo, "b.py", "main") == "y = 2\n"
+        repo.get_contents.assert_called_once()
+
 
 class TestStorage:
     """Tests for ingestion.storage using temporary directories."""

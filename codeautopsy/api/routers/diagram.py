@@ -2,6 +2,7 @@
 api/routers/diagram.py — Diagram generation endpoints (Phase 6)
 """
 
+import asyncio
 import logging
 import json
 from pathlib import Path
@@ -29,7 +30,8 @@ async def run_diagram_job(job_id: str, repo_key: str, force: bool):
         repo_folder = DATA_DIR / repo_key
         
         # Generate diagram
-        mermaid_code, metadata = generate_mermaid_diagram(repo_folder)
+        # Blocking work runs in a thread so the event loop keeps serving job polls.
+        mermaid_code, metadata = await asyncio.to_thread(generate_mermaid_diagram, repo_folder)
         
         await job_manager.update_progress(job_id, 100, "Complete")
         await job_manager.mark_complete(job_id)

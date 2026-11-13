@@ -17,6 +17,7 @@ python-dotenv==1.2.2
 # HTTP / networking (used transitively; pinned for reproducibility)
 requests==2.31.0
 urllib3==2.0.7
+truststore>=0.9.1           # verify HTTPS against the OS store (antivirus / proxy TLS inspection)
 
 # ---------------------------------------------------------------------------
 # Phase 2: Tree-sitter Code Parsing
@@ -38,7 +39,7 @@ pytest-timeout==2.3.1
 # NOTE: Install CPU-only torch first:
 #   pip install torch==2.3.0 --index-url https://download.pytorch.org/whl/cpu
 sentence-transformers==2.7.0
-chromadb==0.5.3
+chromadb==1.0.20             # 0.5.x needs chroma-hnswlib, which has no Windows wheels (needs MSVC)
 numpy==1.26.4
 tiktoken==0.7.0
 tqdm==4.66.4

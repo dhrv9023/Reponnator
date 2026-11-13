@@ -97,7 +97,14 @@ def parse_repository(
     # -----------------------------------------------------------------------
     # Parse every file
     # -----------------------------------------------------------------------
-    file_entries     = phase1.get("files", [])
+    # Phase 1 also stores READMEs / manifests (language "Markdown", "TOML", …).
+    # They must not reach get_parser_for_language(): unknown labels fall back to
+    # the regex GenericParser, which would invent "functions" from prose and
+    # leak them into chunking and RAG.
+    file_entries     = [
+        e for e in phase1.get("files", [])
+        if e.get("language") in config.SUPPORTED_EXTENSIONS
+    ]
     total            = len(file_entries)
     parsed_files:    list[ParsedFile] = []
     errors:          list[str]        = []
@@ -198,7 +205,9 @@ def parse_repository(
     # Detect architectural patterns
     # -----------------------------------------------------------------------
     logger.info("Detecting architectural patterns…")
-    repo_all_paths = [f.get("path", "") for f in file_entries]
+    # All ingested paths, docs included — the library detector looks for
+    # pyproject.toml / package.json.
+    repo_all_paths = [f.get("path", "") for f in phase1.get("files", [])]
     patterns = detect_patterns(parsed_files, dep_map, repo_all_paths)
     save_json(patterns, parsed_dir / "patterns.json")
 

@@ -371,4 +371,51 @@ class TestStoryContextBuilder:
 
         assert context.total_files == 0
         assert context.file_contents == []
+        assert context.readme_excerpt == ""
+
+
+class TestSourceRanking:
+
+    def test_parsed_files_loaded_from_per_file_json(self, tmp_path):
+        """Real Phase 2 output keeps parsed files in parsed/files/*.json, not in parse_manifest."""
+        from story.context_builder import StoryContextBuilder
+
+        _write_fixture_data(tmp_path)
+        pm_path = tmp_path / "parsed" / "parse_manifest.json"
+        pm = json.loads(pm_path.read_text())
+        per_file = tmp_path / "parsed" / "files"
+        per_file.mkdir()
+        for i, pf in enumerate(pm.pop("parsed_files")):
+            (per_file / f"sha{i}.json").write_text(json.dumps(pf))
+        pm_path.write_text(json.dumps(pm))
+
+        context = StoryContextBuilder(tmp_path).build()
+
+        assert {m.filename for m in context.top_modules} == {"main.py", "utils.py"}
+        assert any("parse_args" in h for h in context.complexity_hotspots)
+
+    def test_tests_and_generated_files_ranked_below_core(self, tmp_path):
+        from story.context_builder import StoryContextBuilder
+
+        _write_fixture_data(tmp_path)
+        manifest_path = tmp_path / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        big = "x = 1\n" * 15_000
+        extra = {
+            "tests/test_everything.py": big[:50_000],
+            "api_pb2.py": big,
+        }
+        for rel, body in extra.items():
+            dest = tmp_path / "files" / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(body)
+            manifest["files"].append(
+                {"path": rel, "language": "Python", "sha": "x", "size_bytes": len(body)}
+            )
+        manifest_path.write_text(json.dumps(manifest))
+
+        paths = [fc["path"] for fc in StoryContextBuilder(tmp_path).build().file_contents]
+
+        assert paths.index("main.py") < paths.index("tests/test_everything.py")
+        assert paths.index("utils.py") < paths.index("api_pb2.py")
 

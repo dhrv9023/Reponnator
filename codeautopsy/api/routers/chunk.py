@@ -2,6 +2,7 @@
 api/routers/chunk.py — Chunking and embedding endpoints (Phase 3)
 """
 
+import asyncio
 import logging
 import json
 from pathlib import Path
@@ -29,9 +30,11 @@ async def run_chunk_job(job_id: str, repo_key: str, force: bool):
         repo_folder = DATA_DIR / repo_key
         
         # Run chunking
-        manifest = chunk_orchestrator.chunk_and_embed_repository(
+        # Blocking work runs in a thread so the event loop keeps serving job polls.
+        manifest = await asyncio.to_thread(
+            chunk_orchestrator.chunk_and_embed_repository,
             repo_folder=repo_folder,
-            force_rechunk=force
+            force_rechunk=force,
         )
         
         await job_manager.update_progress(job_id, 100, "Complete")

@@ -30,6 +30,10 @@ _HERE = Path(__file__).parent.resolve()
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
+from utils.tls import use_system_trust_store  # noqa: E402
+
+use_system_trust_store()
+
 
 # ---------------------------------------------------------------------------
 # Module-level globals — populated lazily by _import_modules()

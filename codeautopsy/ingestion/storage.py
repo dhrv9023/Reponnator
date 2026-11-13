@@ -195,6 +195,9 @@ def _rotate_existing(repo_folder: Path) -> None:
         except (json.JSONDecodeError, OSError):
             timestamp_suffix = datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H-%M-%S")
 
+    from utils.logger import release_log_file
+    release_log_file(repo_folder / "fetch.log")   # an open handle blocks rename on Windows
+
     backup_name = f"{repo_folder.name}__{timestamp_suffix}"
     backup_path = repo_folder.parent / backup_name
     logger.info(
@@ -334,6 +337,7 @@ def _build_manifest(result: FetchResult) -> dict[str, Any]:
             "url":            f"https://github.com/{result.owner}/{result.repo_name}",
             "branch":         result.branch,
             "description":    meta.get("description", ""),
+            "homepage":       meta.get("homepage", ""),
             "stars":          meta.get("stars", 0),
             "forks":          meta.get("forks", 0),
             "primary_language": meta.get("primary_language", "Unknown"),

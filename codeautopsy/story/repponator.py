@@ -24,13 +24,18 @@ Every well-designed codebase has one founding architectural commitment — a sin
 Write like an architect explaining a building to a curious senior engineer. Use short paragraphs. Be precise and insightful. Never be vague. Do not use bullet points anywhere. This is flowing prose, written to be read from top to bottom."""
 
 
+def _normalise_confidence(value) -> str:
+    value = str(value or "").strip().lower()
+    return value if value in ("high", "medium", "low") else ""
+
+
 class Repponator:
     """
     The Repponator — generates architectural stories from structural analysis.
     """
     
     TEMPERATURE = 0.65  # Creative but grounded
-    MAX_TOKENS = 2400   # Increased: richer, code-grounded responses need more room
+    MAX_TOKENS = 2400   # visible answer; Gemini thinking headroom is added in LLMClient
     
     def __init__(self, repo_folder: Path):
         """
@@ -127,9 +132,11 @@ class Repponator:
                 key_modules=key_modules,
                 design_tensions=story_dict.get("design_tensions", ""),
                 founding_metaphor=story_dict.get("founding_metaphor", ""),
-                verdict=story_dict.get("verdict", "")
+                verdict=story_dict.get("verdict", ""),
+                purpose_confidence=_normalise_confidence(story_dict.get("purpose_confidence")),
+                purpose_evidence=story_dict.get("purpose_evidence", "") or "",
             )
-            
+
             # Build metadata
             model_info = self.llm_client.get_model_info()
             
@@ -191,13 +198,36 @@ class Repponator:
                 + "\n--- END OF SOURCE CODE ---"
             )
         
+        purpose_section, purpose_rule = self._purpose_section(context)
+
+        manifest_section = ""
+        if context.project_manifests:
+            manifest_section = "\n\n--- PACKAGE MANIFESTS (declared name, description, dependencies) ---\n" + "\n\n".join(
+                f"=== {m['path']} ===\n{m['content']}" for m in context.project_manifests
+            ) + "\n--- END OF MANIFESTS ---"
+
+        clues_section = ""
+        if context.code_clues:
+            clues_section = (
+                "\n\n--- PURPOSE CLUES FROM THE CODE (docstrings, routes, CLI help, libraries, layout) ---\n"
+                + "\n".join(f"- {c}" for c in context.code_clues)
+                + "\n--- END OF CLUES ---"
+            )
+
         prompt = f"""Analyse this codebase and write its architectural story.
-You have been given the ACTUAL SOURCE CODE of the repository below. Read it carefully.
+First establish what the project IS from its README, manifests and the purpose clues, then read the ACTUAL SOURCE CODE below.
 Ground your analysis in what the code literally does — the libraries it uses, the algorithms it implements,
 the data it processes, the APIs it exposes — not just the file names or structural patterns.
 
 Repository: {context.repo_name}
 Repository Description: {context.repo_description or 'No description provided.'}
+Topics: {', '.join(context.topics) if context.topics else 'None'}
+Homepage: {context.homepage or 'None'}
+
+{purpose_section}{manifest_section}{clues_section}
+
+{purpose_rule}
+
 Language Breakdown: {context.languages_breakdown or context.primary_language}
 Detected Architectural Pattern: {context.detected_pattern}
 Entry Points: {', '.join(context.entry_points) if context.entry_points else 'None detected'}
@@ -210,6 +240,7 @@ Complexity Hotspots: {', '.join(context.complexity_hotspots) if context.complexi
 {source_section}
 
 CRITICAL GUIDELINE: Focus the architectural narrative on the CORE domain logic — the actual ML model, business service, or primary functional engine — not UI boilerplate, landing pages, or config wrappers.
+The source files above are only a SAMPLE of the repository. If they happen to be config, CLI or glue code that does not obviously match the stated purpose, do NOT conclude the project is something else — the purpose comes from the evidence above; the sample shows HOW parts of it are built.
 Name specific libraries, algorithms, data structures, and APIs you can see in the source code.
 Be precise and grounded. If the code extracts MFCC features with librosa, say so. If it runs a transformer with PyTorch, say so. If it processes audio with an LSTM and serves it via FastAPI, say so.
 
@@ -229,13 +260,45 @@ Return your response as valid JSON with exactly this structure:
   ],
   "design_tensions": "2-3 sentences naming the real trade-offs and sacrifices visible in the actual code.",
   "founding_metaphor": "One vivid metaphor that captures the entire architecture in a single sentence.",
-  "verdict": "2 sentences honestly assessing whether this is a well-constructed architecture and what would break it."
+  "verdict": "2 sentences honestly assessing whether this is a well-constructed architecture and what would break it.",
+  "purpose_confidence": "high | medium | low — how sure you are that project_summary describes what this project is for",
+  "purpose_evidence": "One sentence naming the evidence project_summary rests on (e.g. 'README states it; confirmed by /predict route and torch imports')."
 }}
 
-For tech_stack: list ONLY the real third-party libraries and frameworks you can see imported in the source code — e.g. FastAPI, librosa, PyTorch, TensorFlow, React, Express, Django. Do NOT list standard library modules or language names."""
+For purpose_confidence: use "high" only when a substantive README (or equally explicit docstrings/manifest descriptions) states the purpose and the code agrees; "medium" when the purpose is inferred from strong, consistent code clues; "low" when the evidence is thin or contradictory.
+
+For tech_stack: list ONLY the real third-party libraries and frameworks you can see imported in the source code or declared in the manifests — e.g. FastAPI, librosa, PyTorch, TensorFlow, React, Express, Django. Do NOT list standard library modules or language names."""
         
         return prompt
     
+    @staticmethod
+    def _purpose_section(context) -> tuple[str, str]:
+        """README block and the rule for how much to trust it, by README quality."""
+        if context.readme_excerpt and context.readme_quality != "thin":
+            return (
+                "--- PROJECT'S OWN README (this is the author's stated purpose — treat it as ground truth for "
+                "WHAT this project is; use the source code below to understand HOW it achieves that) ---\n"
+                f"{context.readme_excerpt}\n"
+                "--- END OF README ---",
+                "PURPOSE RULE: project_summary MUST agree with the README's stated purpose. If the README and the "
+                "sampled source disagree, trust the README for WHAT the project is and the code for HOW it works.",
+            )
+        if context.readme_excerpt:
+            return (
+                "--- PROJECT'S OWN README (very short — it names the project but barely describes it) ---\n"
+                f"{context.readme_excerpt}\n"
+                "--- END OF README ---",
+                "PURPOSE RULE: The README is too thin to rely on — treat it only as a hint (e.g. the project's name). "
+                "Infer WHAT the project is mainly from the purpose clues, manifests, entry points and source code, "
+                "and say plainly in project_summary that the purpose is inferred from the code.",
+            )
+        return (
+            "--- PROJECT'S OWN README ---\nNo README found in this repository.\n--- END OF README ---",
+            "PURPOSE RULE: There is no README, so infer WHAT the project is from the purpose clues, manifests, "
+            "entry points and source code. Say plainly in project_summary that the purpose is inferred, and do not "
+            "invent a domain the code does not support.",
+        )
+
     def _parse_response(self, response_text: str) -> dict:
         """
         Parse JSON response from LLM.
@@ -307,7 +370,9 @@ For tech_stack: list ONLY the real third-party libraries and frameworks you can 
             ],
             design_tensions="The main tension is between keeping the codebase minimal and adding features. Every new function risks bloating what should remain a focused tool.",
             founding_metaphor="This codebase is a Swiss Army knife — small, portable, and designed to do one thing exceptionally well.",
-            verdict="This is a well-constructed minimal library. It would break if feature creep led to architectural complexity without a corresponding refactor into proper layers."
+            verdict="This is a well-constructed minimal library. It would break if feature creep led to architectural complexity without a corresponding refactor into proper layers.",
+            purpose_confidence="low",
+            purpose_evidence="Template fallback — the LLM call failed, so nothing was read from the repository.",
         )
         
         metadata = StoryMetadata(
@@ -348,7 +413,9 @@ For tech_stack: list ONLY the real third-party libraries and frameworks you can 
             ],
             "design_tensions": story.design_tensions,
             "founding_metaphor": story.founding_metaphor,
-            "verdict": story.verdict
+            "verdict": story.verdict,
+            "purpose_confidence": story.purpose_confidence,
+            "purpose_evidence": story.purpose_evidence,
         }
         
         with open(story_path, "w") as f:
@@ -407,9 +474,11 @@ For tech_stack: list ONLY the real third-party libraries and frameworks you can 
             key_modules=key_modules,
             design_tensions=story_dict.get("design_tensions", ""),
             founding_metaphor=story_dict.get("founding_metaphor", ""),
-            verdict=story_dict.get("verdict", "")
+            verdict=story_dict.get("verdict", ""),
+            purpose_confidence=story_dict.get("purpose_confidence", ""),
+            purpose_evidence=story_dict.get("purpose_evidence", ""),
         )
-        
+
         metadata = StoryMetadata(
             repo_owner=meta_dict.get("repo_owner", ""),
             repo_name=meta_dict.get("repo_name", ""),

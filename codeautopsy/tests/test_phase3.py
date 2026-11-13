@@ -543,7 +543,9 @@ class TestVectorStore:
         # We test add_chunks via a real tmp store
         import chromadb  # type: ignore
         import tempfile, os
-        with tempfile.TemporaryDirectory() as tmpdir:
+        # ignore_cleanup_errors: on Windows Chroma keeps its index files open, so
+        # deleting the temp dir in teardown fails even though the test passed.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
             client = chromadb.PersistentClient(path=tmpdir)
             vs._client = client
             vs._chromadb = chromadb
@@ -560,7 +562,7 @@ class TestVectorStore:
         import chromadb, tempfile
 
         emb = Embedder()
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
             client = chromadb.PersistentClient(path=tmpdir)
             vs = VectorStore.__new__(VectorStore)
             vs._client = client
@@ -592,7 +594,7 @@ class TestVectorStore:
         import chromadb, tempfile
 
         emb = Embedder()
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
             client = chromadb.PersistentClient(path=tmpdir)
             vs = VectorStore.__new__(VectorStore)
             vs._client = client

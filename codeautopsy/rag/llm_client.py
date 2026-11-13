@@ -20,6 +20,7 @@ from config import (
     OLLAMA_MODEL,
     GEMINI_MODEL,
     GEMINI_RPM_LIMIT,
+    GEMINI_THINKING_HEADROOM_TOKENS,
     MAX_ANSWER_TOKENS,
 )
 
@@ -111,8 +112,10 @@ class LLMClient:
                 "  4. Set in .env: LLM_PROVIDER=ollama"
             )
         
-        genai.configure(api_key=api_key)
-        self.model_name = GEMINI_MODEL
+        # REST rather than gRPC: gRPC ignores the OS trust store, so behind
+        # TLS-inspecting proxies/antivirus it hangs silently instead of failing.
+        genai.configure(api_key=api_key, transport="rest")
+        self.model_name = os.getenv("GEMINI_MODEL") or GEMINI_MODEL
         self.genai = genai
         
         # Create model instance
@@ -295,29 +298,34 @@ class LLMClient:
             logger.debug(f"Rate limiting: sleeping {sleep_time:.2f}s")
             time.sleep(sleep_time)
         
-        max_retries = 3
+        max_retries = 4
         retry_delay = 2.0
-        
+
         for attempt in range(max_retries):
             try:
                 # Combine system prompt and user message
                 full_prompt = f"{system_prompt}\n\nUser: {user_message}"
-                
+
                 # Generate response
                 response = self.model.generate_content(
                     full_prompt,
                     generation_config=self.genai.types.GenerationConfig(
-                        max_output_tokens=max_tokens,
+                        max_output_tokens=max_tokens + GEMINI_THINKING_HEADROOM_TOKENS,
                         temperature=temperature
-                    )
+                    ),
+                    request_options={"timeout": 180},
                 )
-                
+
                 self.last_request_time = time.time()
-                
+
+                candidate = response.candidates[0] if response.candidates else None
+                if candidate is not None and candidate.finish_reason.name == "MAX_TOKENS":
+                    logger.warning("Gemini answer hit max_output_tokens and may be truncated")
+
                 # Extract text from response
                 if not response.text or not response.text.strip():
                     raise LLMError("Gemini returned empty response")
-                
+
                 return response.text.strip()
             
             except Exception as e:
@@ -337,13 +345,14 @@ class LLMClient:
                         "Wait a few minutes or use Ollama instead: set LLM_PROVIDER=ollama in .env"
                     )
                 
-                # Retry on other errors
+                # Retry on other errors (503 "high demand" spikes are common) with backoff
                 if attempt < max_retries - 1:
+                    delay = retry_delay * (2 ** attempt)
                     logger.warning(
                         f"Gemini request failed (attempt {attempt + 1}/{max_retries}): {e}. "
-                        f"Retrying in {retry_delay}s..."
+                        f"Retrying in {delay:.0f}s..."
                     )
-                    time.sleep(retry_delay)
+                    time.sleep(delay)
                 else:
                     raise LLMError(f"Gemini generation failed after {max_retries} attempts: {e}")
         

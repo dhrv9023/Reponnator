@@ -2,6 +2,7 @@
 api/routers/parse.py — Code parsing endpoints (Phase 2)
 """
 
+import asyncio
 import logging
 import json
 from pathlib import Path
@@ -29,9 +30,11 @@ async def run_parse_job(job_id: str, repo_key: str, force: bool):
         repo_folder = DATA_DIR / repo_key
         
         # Run parse
-        manifest = parse_orchestrator.parse_repository(
+        # Blocking work runs in a thread so the event loop keeps serving job polls.
+        manifest = await asyncio.to_thread(
+            parse_orchestrator.parse_repository,
             repo_folder=repo_folder,
-            force_reparse=force
+            force_reparse=force,
         )
         
         await job_manager.update_progress(job_id, 100, "Complete")

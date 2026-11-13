@@ -8,6 +8,7 @@ Endpoints:
 - DELETE /api/repos/{repo_key} - Delete repository
 """
 
+import asyncio
 import logging
 import json
 import shutil
@@ -48,7 +49,7 @@ async def run_ingest_job(job_id: str, github_url: str, branch: str, force: bool)
         import os
         load_dotenv(Path(__file__).parent.parent.parent / ".env")
         token = os.getenv("GITHUB_TOKEN")
-        client = github_client.GitHubClient(token=token)
+        client = await asyncio.to_thread(github_client.GitHubClient, token=token)
         
         # Check if already cached and force is False
         repo_key = f"{owner}__{repo_name}"
@@ -61,64 +62,27 @@ async def run_ingest_job(job_id: str, github_url: str, branch: str, force: bool)
         else:
             await job_manager.update_progress(job_id, 15, "Fetching repository")
             
-            # Fetch repository
-            result = file_fetcher.fetch_repository(
+            # Blocking work runs in a thread so the event loop keeps serving job polls.
+            result = await asyncio.to_thread(
+                file_fetcher.fetch_repository,
                 github_client=client,
                 owner=owner,
                 repo_name=repo_name,
-                branch=branch
+                branch=branch,
             )
-            
-            await job_manager.update_progress(job_id, 20, "Saving to disk")
-            
+
+            await job_manager.update_progress(job_id, 90, "Saving to disk")
+
             # Save results
-            repo_folder = storage.save_fetch_result(result, DATA_DIR)
-        
-        await job_manager.update_progress(job_id, 25, "Ingestion complete")
-        
-        # Phase 2: Parse
-        await job_manager.update_progress(job_id, 30, "Parsing code (Phase 2)")
-        try:
-            from parsing.parse_orchestrator import parse_repository
-            parse_repository(repo_folder, force_reparse=force)
-            await job_manager.update_progress(job_id, 45, "Parsing complete")
-        except Exception as e:
-            logger.error(f"Parse failed: {e}")
-            await job_manager.update_progress(job_id, 45, f"Parse warning: {str(e)[:50]}")
-        
-        # Phase 3: Embed
-        await job_manager.update_progress(job_id, 50, "Creating embeddings (Phase 3)")
-        try:
-            from chunking.chunk_orchestrator import chunk_and_embed_repository
-            chunk_and_embed_repository(repo_folder, force_rechunk=force)
-            await job_manager.update_progress(job_id, 65, "Embeddings complete")
-        except Exception as e:
-            logger.error(f"Embed failed: {e}")
-            await job_manager.update_progress(job_id, 65, f"Embed warning: {str(e)[:50]}")
-        
-        # Phase 6: Diagram
-        await job_manager.update_progress(job_id, 70, "Generating diagram (Phase 6)")
-        try:
-            from diagram.mermaid_generator import generate_mermaid_diagram
-            generate_mermaid_diagram(repo_folder)
-            await job_manager.update_progress(job_id, 85, "Diagram complete")
-        except Exception as e:
-            logger.error(f"Diagram failed: {e}")
-            await job_manager.update_progress(job_id, 85, f"Diagram warning: {str(e)[:50]}")
-        
-        # Phase 7: Story
-        await job_manager.update_progress(job_id, 90, "Generating story (Phase 7)")
-        try:
-            from story.repponator import generate_architectural_story
-            generate_architectural_story(repo_folder, force=force)
-            await job_manager.update_progress(job_id, 100, "All phases complete!")
-        except Exception as e:
-            logger.error(f"Story failed: {e}")
-            await job_manager.update_progress(job_id, 100, f"Complete (story warning: {str(e)[:50]})")
-        
+            repo_folder = await asyncio.to_thread(storage.save_fetch_result, result, DATA_DIR)
+
+        # Phase 1 only: the client triggers parse / chunk / diagram / story as
+        # separate jobs (see codeautopsy-web IngestionConsole), so running them
+        # here too did every phase — and the LLM story call — twice.
+        await job_manager.update_progress(job_id, 100, "Ingestion complete")
         await job_manager.mark_complete(job_id)
-        
-        logger.info(f"Full pipeline complete: {owner}/{repo_name}")
+
+        logger.info(f"Ingestion complete: {owner}/{repo_name}")
         
     except Exception as e:
         logger.exception(f"Ingestion failed: {e}")

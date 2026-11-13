@@ -98,7 +98,8 @@ class VectorStore:
             f"{config.CHROMA_COLLECTION_PREFIX}__{owner}__{repo_name}"
         )
         try:
-            existing = [c.name for c in self._client.list_collections()]
+            # chromadb >= 0.6 returns names; older versions returned Collection objects.
+            existing = [getattr(c, "name", c) for c in self._client.list_collections()]
             return name in existing
         except Exception:  # noqa: BLE001
             return False

@@ -141,6 +141,8 @@ export function StoryPage({ repoKey, onNodeHighlight }: StoryPageProps) {
         commitment={story.primary_commitment}
         projectSummary={story.project_summary}
         techStack={story.tech_stack}
+        purposeConfidence={story.purpose_confidence}
+        purposeEvidence={story.purpose_evidence}
       />
 
       {/* ── Chapter Timeline + Content ── */}

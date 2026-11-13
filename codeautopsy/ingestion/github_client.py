@@ -15,7 +15,9 @@ Custom exceptions:
 import base64
 import time
 from typing import Any, Optional
+from urllib.parse import quote
 
+import requests
 from github import (
     Github,
     GithubException,
@@ -27,12 +29,15 @@ from github.Repository import Repository
 from config import (
     MAX_FILE_SIZE_BYTES,
     MAX_RETRIES,
+    REQUEST_TIMEOUT_SECONDS,
     RETRY_DELAY_SECONDS,
 )
 from utils.logger import get_logger
 from utils.rate_limiter import RateLimiter
 
 logger = get_logger(__name__)
+
+_RAW_BASE_URL = "https://raw.githubusercontent.com"
 
 
 # ---------------------------------------------------------------------------
@@ -233,6 +238,21 @@ class GitHubClient:
             Decoded text content of the file, or ``None`` if the file
             cannot be fetched, decoded, or exceeds the size limit.
         """
+        # raw.githubusercontent.com is not counted against the 60/hour
+        # anonymous API limit, which the contents API burns one call per file on.
+        raw = self._fetch_raw(repo.full_name, file_path, branch)
+        if raw is not None:
+            if not raw:
+                logger.debug("Skipping empty file: %r", file_path)
+                return None
+            if len(raw) > MAX_FILE_SIZE_BYTES:
+                logger.warning(
+                    "Skipping %r: size %d bytes exceeds MAX_FILE_SIZE_BYTES (%d).",
+                    file_path, len(raw), MAX_FILE_SIZE_BYTES,
+                )
+                return None
+            return _decode_bytes(raw, file_path)
+
         self._wait_if_needed()
 
         def _do_fetch() -> Optional[str]:
@@ -273,6 +293,25 @@ class GitHubClient:
         except GitHubClientError as exc:
             logger.error("Could not fetch file %r: %s", file_path, exc)
             return None
+
+    def _fetch_raw(self, full_name: str, file_path: str, ref: str) -> Optional[bytes]:
+        """
+        Download a file from raw.githubusercontent.com.
+
+        Returns the bytes, or ``None`` when raw access fails (private repo
+        without token, network error) so the caller can fall back to the API.
+        """
+        url = f"{_RAW_BASE_URL}/{full_name}/{quote(ref)}/{quote(file_path)}"
+        headers = {"Authorization": f"token {self._token}"} if self._token else {}
+        try:
+            response = requests.get(url, headers=headers, timeout=REQUEST_TIMEOUT_SECONDS)
+        except requests.RequestException as exc:
+            logger.debug("Raw fetch failed for %r: %s — falling back to API", file_path, exc)
+            return None
+        if response.status_code != 200:
+            logger.debug("Raw fetch for %r returned %d — falling back to API", file_path, response.status_code)
+            return None
+        return response.content
 
     def check_repo_exists(self, owner: str, repo_name: str) -> bool:
         """
@@ -451,6 +490,11 @@ def _decode_content(file_obj: Any, file_path: str) -> Optional[str]:
         logger.debug("No content bytes for %r — skipping.", file_path)
         return None
 
+    return _decode_bytes(raw_bytes, file_path)
+
+
+def _decode_bytes(raw_bytes: bytes, file_path: str) -> Optional[str]:
+    """Decode file bytes as UTF-8 (BOM stripped), falling back to latin-1."""
     # Try UTF-8 (with BOM strip)
     try:
         text = raw_bytes.decode("utf-8-sig")

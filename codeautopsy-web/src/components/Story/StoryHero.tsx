@@ -14,7 +14,15 @@ interface StoryHeroProps {
   commitment: string;
   projectSummary?: string;
   techStack?: string[];
+  purposeConfidence?: '' | 'high' | 'medium' | 'low';
+  purposeEvidence?: string;
 }
+
+const CONFIDENCE_LABELS: Record<string, { text: string; color: string }> = {
+  high:   { text: 'Stated by the project', color: '#10b981' },
+  medium: { text: 'Inferred from code',    color: '#f59e0b' },
+  low:    { text: 'Low confidence',        color: '#ef4444' },
+};
 
 // ── Devicon name map ──────────────────────────────────────────────────────────
 // Maps display name → devicon slug (used in CDN URL)
@@ -190,7 +198,8 @@ function useTypewriter(text: string, speed = 35, delay = 900) {
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
-export function StoryHero({ meta, commitment, projectSummary, techStack = [] }: StoryHeroProps) {
+export function StoryHero({ meta, commitment, projectSummary, techStack = [], purposeConfidence, purposeEvidence }: StoryHeroProps) {
+  const confidence = purposeConfidence ? CONFIDENCE_LABELS[purposeConfidence] : undefined;
   const { displayed, done } = useTypewriter(commitment, 35, 600);
   const heroRef = useRef<HTMLDivElement>(null);
   const [scrollY, setScrollY] = useState(0);
@@ -284,6 +293,19 @@ export function StoryHero({ meta, commitment, projectSummary, techStack = [] }: 
               <span className="text-xs font-bold tracking-[0.18em] uppercase" style={{ color: '#818cf8' }}>
                 What is this project?
               </span>
+              {confidence && (
+                <span
+                  className="ml-auto px-2 py-0.5 rounded-full text-xs font-semibold"
+                  title={purposeEvidence || undefined}
+                  style={{
+                    color: confidence.color,
+                    background: `${confidence.color}1a`,
+                    border: `1px solid ${confidence.color}55`,
+                  }}
+                >
+                  {confidence.text}
+                </span>
+              )}
             </div>
 
             {/* Summary text */}
