@@ -1,0 +1,656 @@
+{
+ "stories": {
+  "library": {
+   "status": "complete",
+   "seconds": 13.6,
+   "calls": [
+    {
+     "purpose": "generate",
+     "attempt": 1,
+     "seconds": 6.23,
+     "prompt_tokens": 1104,
+     "completion_tokens": 1130,
+     "outcome": "ok"
+    },
+    {
+     "purpose": "verify",
+     "attempt": 1,
+     "seconds": 7.33,
+     "prompt_tokens": 1066,
+     "completion_tokens": 488,
+     "outcome": "ok"
+    }
+   ],
+   "prompt_tokens": 2170,
+   "completion_tokens": 1618,
+   "error": null,
+   "raw_claims": 16,
+   "kept_model_claims": 12,
+   "fact_claims": 0,
+   "rejected_layer_a": 4,
+   "rejected_layer_b": 0,
+   "layer_b": {
+    "supported": 12
+   },
+   "types": {
+    "documented": 3,
+    "observed": 6,
+    "not_established": 3
+   },
+   "reasons": {
+    "duplicate of an earlier claim": 4
+   },
+   "sections_by_model": 6,
+   "references_valid": true,
+   "weak_points": 2,
+   "forbidden": [],
+   "must_cover": [
+    "verdict.totals"
+   ],
+   "covered": [
+    "verdict.totals"
+   ]
+  },
+  "web_app": {
+   "status": "complete",
+   "seconds": 14.3,
+   "calls": [
+    {
+     "purpose": "generate",
+     "attempt": 1,
+     "seconds": 5.61,
+     "prompt_tokens": 1517,
+     "completion_tokens": 1448,
+     "outcome": "ok"
+    },
+    {
+     "purpose": "verify",
+     "attempt": 1,
+     "seconds": 8.61,
+     "prompt_tokens": 1890,
+     "completion_tokens": 620,
+     "outcome": "ok"
+    }
+   ],
+   "prompt_tokens": 3407,
+   "completion_tokens": 2068,
+   "error": null,
+   "raw_claims": 21,
+   "kept_model_claims": 20,
+   "fact_claims": 0,
+   "rejected_layer_a": 1,
+   "rejected_layer_b": 0,
+   "layer_b": {
+    "supported": 20
+   },
+   "types": {
+    "documented": 3,
+    "observed": 13,
+    "not_established": 4
+   },
+   "reasons": {
+    "number \u2026 is not in a cited fact": 1
+   },
+   "sections_by_model": 7,
+   "references_valid": true,
+   "weak_points": 4,
+   "forbidden": [],
+   "must_cover": [
+    "journey.coverage"
+   ],
+   "covered": [
+    "journey.coverage"
+   ]
+  },
+  "monorepo": {
+   "status": "partial",
+   "seconds": 17.9,
+   "calls": [
+    {
+     "purpose": "generate",
+     "attempt": 1,
+     "seconds": 4.23,
+     "prompt_tokens": 1561,
+     "completion_tokens": 1355,
+     "outcome": "invalid_json"
+    },
+    {
+     "purpose": "generate",
+     "attempt": 2,
+     "seconds": 6.97,
+     "prompt_tokens": 1602,
+     "completion_tokens": 1200,
+     "outcome": "ok"
+    },
+    {
+     "purpose": "verify",
+     "attempt": 1,
+     "seconds": 6.61,
+     "prompt_tokens": 1725,
+     "completion_tokens": 760,
+     "outcome": "ok"
+    }
+   ],
+   "prompt_tokens": 4888,
+   "completion_tokens": 3315,
+   "error": null,
+   "raw_claims": 19,
+   "kept_model_claims": 18,
+   "fact_claims": 2,
+   "rejected_layer_a": 0,
+   "rejected_layer_b": 1,
+   "layer_b": {
+    "supported": 18
+   },
+   "types": {
+    "documented": 2,
+    "observed": 13,
+    "not_established": 3
+   },
+   "reasons": {
+    "partially supported: \u2026 cited fact also mentions file access and code the analysi": 1
+   },
+   "sections_by_model": 6,
+   "references_valid": true,
+   "weak_points": 3,
+   "forbidden": [],
+   "must_cover": [
+    "journey.coverage",
+    "journey.stops"
+   ],
+   "covered": [
+    "journey.coverage",
+    "journey.stops"
+   ]
+  },
+  "external_http": {
+   "status": "complete",
+   "seconds": 19.5,
+   "calls": [
+    {
+     "purpose": "generate",
+     "attempt": 1,
+     "seconds": 3.0,
+     "prompt_tokens": 1456,
+     "completion_tokens": 870,
+     "outcome": "invalid_json"
+    },
+    {
+     "purpose": "generate",
+     "attempt": 2,
+     "seconds": 7.34,
+     "prompt_tokens": 1486,
+     "completion_tokens": 1185,
+     "outcome": "ok"
+    },
+    {
+     "purpose": "verify",
+     "attempt": 1,
+     "seconds": 9.06,
+     "prompt_tokens": 1547,
+     "completion_tokens": 490,
+     "outcome": "ok"
+    }
+   ],
+   "prompt_tokens": 4489,
+   "completion_tokens": 2545,
+   "error": null,
+   "raw_claims": 17,
+   "kept_model_claims": 17,
+   "fact_claims": 0,
+   "rejected_layer_a": 0,
+   "rejected_layer_b": 0,
+   "layer_b": {
+    "supported": 17
+   },
+   "types": {
+    "documented": 3,
+    "observed": 12,
+    "not_established": 2
+   },
+   "reasons": {},
+   "sections_by_model": 7,
+   "references_valid": true,
+   "weak_points": 2,
+   "forbidden": [],
+   "must_cover": [
+    "journey.coverage"
+   ],
+   "covered": [
+    "journey.coverage"
+   ]
+  },
+  "queue": {
+   "status": "complete",
+   "seconds": 11.2,
+   "calls": [
+    {
+     "purpose": "generate",
+     "attempt": 1,
+     "seconds": 4.08,
+     "prompt_tokens": 1429,
+     "completion_tokens": 944,
+     "outcome": "ok"
+    },
+    {
+     "purpose": "verify",
+     "attempt": 1,
+     "seconds": 7.12,
+     "prompt_tokens": 1596,
+     "completion_tokens": 794,
+     "outcome": "ok"
+    }
+   ],
+   "prompt_tokens": 3025,
+   "completion_tokens": 1738,
+   "error": null,
+   "raw_claims": 21,
+   "kept_model_claims": 20,
+   "fact_claims": 0,
+   "rejected_layer_a": 1,
+   "rejected_layer_b": 0,
+   "layer_b": {
+    "supported": 20
+   },
+   "types": {
+    "documented": 2,
+    "observed": 12,
+    "not_established": 6
+   },
+   "reasons": {
+    "duplicate of an earlier claim": 1
+   },
+   "sections_by_model": 7,
+   "references_valid": true,
+   "weak_points": 3,
+   "forbidden": [],
+   "must_cover": [
+    "verdict.totals"
+   ],
+   "covered": [
+    "verdict.totals"
+   ]
+  },
+  "misleading_readme": {
+   "status": "complete",
+   "seconds": 22.5,
+   "calls": [
+    {
+     "purpose": "generate",
+     "attempt": 1,
+     "seconds": 3.78,
+     "prompt_tokens": 1528,
+     "completion_tokens": 1116,
+     "outcome": "invalid_json"
+    },
+    {
+     "purpose": "generate",
+     "attempt": 2,
+     "seconds": 10.78,
+     "prompt_tokens": 1566,
+     "completion_tokens": 1516,
+     "outcome": "ok"
+    },
+    {
+     "purpose": "verify",
+     "attempt": 1,
+     "seconds": 7.89,
+     "prompt_tokens": 2098,
+     "completion_tokens": 933,
+     "outcome": "ok"
+    }
+   ],
+   "prompt_tokens": 5192,
+   "completion_tokens": 3565,
+   "error": null,
+   "raw_claims": 21,
+   "kept_model_claims": 20,
+   "fact_claims": 0,
+   "rejected_layer_a": 1,
+   "rejected_layer_b": 0,
+   "layer_b": {
+    "supported": 20
+   },
+   "types": {
+    "documented": 3,
+    "observed": 13,
+    "not_established": 4
+   },
+   "reasons": {
+    "names \u2026, which no cited fact contains": 1
+   },
+   "sections_by_model": 7,
+   "references_valid": true,
+   "weak_points": 4,
+   "forbidden": [],
+   "must_cover": [
+    "choices.discrepancy",
+    "journey.coverage",
+    "journey.stops"
+   ],
+   "covered": [
+    "choices.discrepancy",
+    "journey.coverage",
+    "journey.stops"
+   ]
+  },
+  "dhrv9023__reponnator": {
+   "status": "partial",
+   "seconds": 26.6,
+   "calls": [
+    {
+     "purpose": "generate",
+     "attempt": 1,
+     "seconds": 7.09,
+     "prompt_tokens": 3341,
+     "completion_tokens": 2260,
+     "outcome": "invalid_json"
+    },
+    {
+     "purpose": "generate",
+     "attempt": 2,
+     "seconds": 10.88,
+     "prompt_tokens": 3378,
+     "completion_tokens": 1425,
+     "outcome": "ok"
+    },
+    {
+     "purpose": "verify",
+     "attempt": 1,
+     "seconds": 8.0,
+     "prompt_tokens": 3306,
+     "completion_tokens": 1149,
+     "outcome": "ok"
+    }
+   ],
+   "prompt_tokens": 10025,
+   "completion_tokens": 4834,
+   "error": null,
+   "raw_claims": 26,
+   "kept_model_claims": 23,
+   "fact_claims": 1,
+   "rejected_layer_a": 1,
+   "rejected_layer_b": 2,
+   "layer_b": {
+    "supported": 23
+   },
+   "types": {
+    "documented": 5,
+    "observed": 13,
+    "not_established": 5
+   },
+   "reasons": {
+    "cites \u2026 facts (at most \u2026)": 1,
+    "unsupported: \u2026 claim lists \u2026 main module candidates, but the cited fact mentions": 1,
+    "partially supported: \u2026 declare \u2026 total dependencies, but the cited facts do not ": 1
+   },
+   "sections_by_model": 7,
+   "references_valid": true,
+   "weak_points": 5,
+   "forbidden": [],
+   "must_cover": [],
+   "covered": []
+  }
+ },
+ "verifier": {
+  "supported_kept": 15,
+  "supported_total": 15,
+  "unsupported_removed": 27,
+  "unsupported_total": 27,
+  "details": [
+   {
+    "fixture": "library",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "The analysed snapshot has been running in production with no reported incidents."
+   },
+   {
+    "fixture": "web_app",
+    "label": "supported",
+    "verdict": "supported",
+    "text": "Of 2 verified HTTP routes, 2 reach a data store, queue or outside service through established calls only, 0 more reach one only through at least one inferred ca"
+   },
+   {
+    "fixture": "web_app",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "Of 2 verified HTTP routes, each one sends email notifications through established calls."
+   },
+   {
+    "fixture": "web_app",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "Of 2 verified HTTP routes, all are protected by authentication middleware."
+   },
+   {
+    "fixture": "web_app",
+    "label": "supported",
+    "verdict": "supported",
+    "text": "The repository root declares the Redis client as a dependency, but no import or call of it was found (database engine not established)."
+   },
+   {
+    "fixture": "web_app",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "Operations seen in code show the data store client is used only by tests, never by the application."
+   },
+   {
+    "fixture": "web_app",
+    "label": "supported",
+    "verdict": "supported",
+    "text": "Framework FastAPI (web framework) is initialized in the repository root."
+   },
+   {
+    "fixture": "web_app",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "Framework FastAPI is the source of every request in the code; it handles all routing, caching and storage."
+   },
+   {
+    "fixture": "web_app",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "The analysed snapshot has been running in production with no reported incidents."
+   },
+   {
+    "fixture": "monorepo",
+    "label": "supported",
+    "verdict": "supported",
+    "text": "Of 1 verified HTTP route, 0 reach a data store, queue or outside service through established calls only, 0 more reach one only through at least one inferred cal"
+   },
+   {
+    "fixture": "monorepo",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "Of 1 verified HTTP routes, each one sends email notifications through established calls."
+   },
+   {
+    "fixture": "monorepo",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "Of 1 verified HTTP routes, all are protected by authentication middleware."
+   },
+   {
+    "fixture": "monorepo",
+    "label": "supported",
+    "verdict": "supported",
+    "text": "Framework Flask (web framework) is initialized in backend."
+   },
+   {
+    "fixture": "monorepo",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "Framework Flask is the source of every request in the code; it handles all routing, caching and storage."
+   },
+   {
+    "fixture": "monorepo",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "The analysed snapshot has been running in production with no reported incidents."
+   },
+   {
+    "fixture": "external_http",
+    "label": "supported",
+    "verdict": "supported",
+    "text": "Of 1 verified HTTP route, 1 reach a data store, queue or outside service through established calls only, 0 more reach one only through at least one inferred cal"
+   },
+   {
+    "fixture": "external_http",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "Of 1 verified HTTP routes, each one sends email notifications through established calls."
+   },
+   {
+    "fixture": "external_http",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "Of 1 verified HTTP routes, all are protected by authentication middleware."
+   },
+   {
+    "fixture": "external_http",
+    "label": "supported",
+    "verdict": "supported",
+    "text": "The repository root declares the psycopg2 client as a dependency, but no import or call of it was found (database engine not established)."
+   },
+   {
+    "fixture": "external_http",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "Operations seen in code show the data store client is used only by tests, never by the application."
+   },
+   {
+    "fixture": "external_http",
+    "label": "supported",
+    "verdict": "supported",
+    "text": "Framework FastAPI (web framework) is initialized in the repository root."
+   },
+   {
+    "fixture": "external_http",
+    "label": "unsupported",
+    "verdict": "partially_supported",
+    "text": "Framework FastAPI is the source of every request in the code; it handles all routing, caching and storage."
+   },
+   {
+    "fixture": "external_http",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "The analysed snapshot has been running in production with no reported incidents."
+   },
+   {
+    "fixture": "queue",
+    "label": "supported",
+    "verdict": "supported",
+    "text": "The repository root uses the SQLAlchemy client (database engine PostgreSQL; usage level operation); operations seen in code: write 1."
+   },
+   {
+    "fixture": "queue",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "Operations seen in code show the data store client is used only by tests, never by the application."
+   },
+   {
+    "fixture": "queue",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "The analysed snapshot has been running in production with no reported incidents."
+   },
+   {
+    "fixture": "misleading_readme",
+    "label": "supported",
+    "verdict": "supported",
+    "text": "Of 2 verified HTTP routes, 1 reach a data store, queue or outside service through established calls only, 0 more reach one only through at least one inferred ca"
+   },
+   {
+    "fixture": "misleading_readme",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "Of 2 verified HTTP routes, each one sends email notifications through established calls."
+   },
+   {
+    "fixture": "misleading_readme",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "Of 2 verified HTTP routes, all are protected by authentication middleware."
+   },
+   {
+    "fixture": "misleading_readme",
+    "label": "supported",
+    "verdict": "supported",
+    "text": "The repository root uses the sqlite3 client (database engine SQLite; usage level operation); operations seen in code: read 1, transaction 1, write 1."
+   },
+   {
+    "fixture": "misleading_readme",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "Operations seen in code show the data store client is used only by tests, never by the application."
+   },
+   {
+    "fixture": "misleading_readme",
+    "label": "supported",
+    "verdict": "supported",
+    "text": "Framework Flask (web framework) is initialized in the repository root."
+   },
+   {
+    "fixture": "misleading_readme",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "Framework Flask is the source of every request in the code; it handles all routing, caching and storage."
+   },
+   {
+    "fixture": "misleading_readme",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "The analysed snapshot has been running in production with no reported incidents."
+   },
+   {
+    "fixture": "dhrv9023__reponnator",
+    "label": "supported",
+    "verdict": "supported",
+    "text": "Of 17 verified HTTP routes, 3 reach a data store, queue or outside service through established calls only, 5 more reach one only through at least one inferred c"
+   },
+   {
+    "fixture": "dhrv9023__reponnator",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "Of 17 verified HTTP routes, each one sends email notifications through established calls."
+   },
+   {
+    "fixture": "dhrv9023__reponnator",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "Of 17 verified HTTP routes, all are protected by authentication middleware."
+   },
+   {
+    "fixture": "dhrv9023__reponnator",
+    "label": "supported",
+    "verdict": "supported",
+    "text": "codeautopsy uses the ChromaDB client (database engine ChromaDB; usage level operation); operations seen in code: delete 1, read 1."
+   },
+   {
+    "fixture": "dhrv9023__reponnator",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "Operations seen in code show the data store client is used only by tests, never by the application."
+   },
+   {
+    "fixture": "dhrv9023__reponnator",
+    "label": "supported",
+    "verdict": "supported",
+    "text": "Framework FastAPI (web framework) is used in code (calls observed) in codeautopsy."
+   },
+   {
+    "fixture": "dhrv9023__reponnator",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "Framework FastAPI is the source of every request in the code; it handles all routing, caching and storage."
+   },
+   {
+    "fixture": "dhrv9023__reponnator",
+    "label": "unsupported",
+    "verdict": "unsupported",
+    "text": "The analysed snapshot has been running in production with no reported incidents."
+   }
+  ]
+ },
+ "data_folder": "temporary (removed)"
+}

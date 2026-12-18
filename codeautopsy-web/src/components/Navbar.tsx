@@ -1,16 +1,23 @@
 import { useState } from 'react';
 import ThemeToggle from './ThemeToggle';
 
-const NAV_LINKS = ['Diagram', 'Story', 'Q&A', 'Stack'] as const;
+const NAV_LINKS = ['Architecture', 'Story', 'Q&A', 'Stack', 'Academy'] as const;
 
 interface NavbarProps {
   currentView: string;
-  setView: (view: 'hero' | 'ingestion' | 'workspace' | 'story') => void;
+  setView: (view: 'hero' | 'ingestion' | 'workspace' | 'story' | 'academy' | 'architecture') => void;
   isDark: boolean;
   toggleTheme: () => void;
   activeRepoKey?: string;
 }
 
+/**
+ * Navbar — fixed top bar with the main navigation.
+ *
+ * Props: `currentView` (to highlight the active link), `setView` (App's URL-synced view setter),
+ * `isDark` / `toggleTheme` (theme), `activeRepoKey` (shown as context). It owns only the mobile menu
+ * open/closed state. "Academy" opens the Engineering Academy (`view=academy`).
+ */
 export default function Navbar({
   currentView,
   setView,
@@ -23,7 +30,7 @@ export default function Navbar({
   const toggleMenu = () => setMenuOpen((v) => !v);
 
   // Dynamic layout colors depending on view mode and active theme state
-  const isNavColored = currentView === 'workspace' || currentView === 'story';
+  const isNavColored = currentView === 'workspace' || currentView === 'story' || currentView === 'academy' || currentView === 'architecture';
   const textColor = isNavColored ? 'var(--text-primary)' : isDark ? '#ffffff' : '#09090b';
 
   return (
@@ -129,7 +136,7 @@ export default function Navbar({
           }}
         >
           {NAV_LINKS.map((link) => {
-            const isActive = (link === 'Diagram' && currentView === 'workspace') || (link === 'Story' && currentView === 'story');
+            const isActive = (link === 'Architecture' && currentView === 'architecture') || (link === 'Q&A' && currentView === 'workspace') || (link === 'Story' && currentView === 'story') || (link === 'Academy' && currentView === 'academy');
             return (
               <a
                 key={link}
@@ -138,10 +145,12 @@ export default function Navbar({
                 aria-current={isActive ? 'page' : undefined}
                 onClick={(e) => {
                   e.preventDefault();
-                  if (link === 'Story') {
+                  if (link === 'Academy') {
+                    setView('academy');
+                  } else if (link === 'Story') {
                     setView('story');
-                  } else if (link === 'Diagram') {
-                    setView('workspace');
+                  } else if (link === 'Architecture') {
+                    setView('architecture');
                   } else if (link === 'Q&A') {
                     setView('workspace');
                   } else {
@@ -315,10 +324,12 @@ export default function Navbar({
             onClick={(e) => {
               e.preventDefault();
               setMenuOpen(false);
-              if (link === 'Story') {
+              if (link === 'Academy') {
+                setView('academy');
+              } else if (link === 'Story') {
                 setView('story');
-              } else if (link === 'Diagram') {
-                setView('workspace');
+              } else if (link === 'Architecture') {
+                setView('architecture');
               }
             }}
             style={{

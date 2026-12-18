@@ -10,6 +10,8 @@ Custom exceptions:
     RepoPrivateError    — 403/404 for private repos without auth
     GitHubClientError   — All other API errors
     RateLimitError      — Rate limit exceeded and could not recover
+    RefNotFoundError    — The branch / tag / commit does not exist
+    ContentMismatchError — Downloaded bytes are not the blob the tree listed
 """
 
 import base64
@@ -32,6 +34,7 @@ from config import (
     REQUEST_TIMEOUT_SECONDS,
     RETRY_DELAY_SECONDS,
 )
+from ingestion.snapshot import git_blob_sha
 from utils.logger import get_logger
 from utils.rate_limiter import RateLimiter
 
@@ -58,6 +61,14 @@ class RepoPrivateError(GitHubClientError):
 
 class RateLimitError(GitHubClientError):
     """Raised when the rate limit could not be recovered automatically."""
+
+
+class RefNotFoundError(GitHubClientError):
+    """Raised when the requested branch, tag or commit does not exist in the repository."""
+
+
+class ContentMismatchError(GitHubClientError):
+    """Raised when a downloaded file does not hash to the blob SHA listed in the repository tree."""
 
 
 # ---------------------------------------------------------------------------
@@ -164,20 +175,58 @@ class GitHubClient:
             "visibility":         repo.visibility if hasattr(repo, "visibility") else "public",
         }
 
+    def resolve_commit(self, repo: Repository, ref: str) -> tuple[str, str]:
+        """
+        Resolve a branch, tag or (short) SHA to the commit it points at right now.
+
+        Args:
+            repo: PyGithub repository object.
+            ref:  Branch, tag or commit SHA.
+
+        Returns:
+            ``(commit_sha, tree_sha)``.
+
+        Raises:
+            RefNotFoundError:  The ref does not exist.
+            GitHubClientError: The API could not answer.
+        """
+        def _do_resolve() -> tuple[str, str]:
+            self._wait_if_needed()
+            try:
+                commit = repo.get_commit(ref)
+                return commit.sha, commit.commit.tree.sha
+            except RateLimitExceededException:
+                raise
+            except GithubException as exc:
+                if exc.status in (404, 422):              # 422 = "No commit found for SHA: <ref>"
+                    raise RefNotFoundError(f"Branch or ref {ref!r} not found in {repo.full_name!r}.") from exc
+                raise
+
+        return self._with_retry(_do_resolve, context=f"resolve_commit({repo.full_name}@{ref})")
+
     def get_file_tree(
         self,
         repo: Repository,
         branch: Optional[str] = None,
     ) -> list[dict[str, Any]]:
+        """The entries of :meth:`get_tree` for callers that do not need the truncation flag."""
+        return self.get_tree(repo, branch)[0]
+
+    def get_tree(
+        self,
+        repo: Repository,
+        branch: Optional[str] = None,
+    ) -> tuple[list[dict[str, Any]], bool]:
         """
         Recursively fetch the complete file tree for a repository branch.
 
         Args:
             repo:   PyGithub repository object.
-            branch: Branch name to fetch; defaults to the repo's default branch.
+            branch: Branch, commit SHA or tree SHA; defaults to the repo's default branch.
+                    Only a SHA makes the result independent of later pushes.
 
         Returns:
-            List of dicts, each with keys:
+            ``(entries, truncated)``; ``entries`` is a list of dicts with keys
             ``path``, ``type`` (``'blob'``/``'tree'``/``'commit'``),
             ``size`` (bytes, 0 for trees), ``sha``, ``url``.
 
@@ -218,13 +267,14 @@ class GitHubClient:
             })
 
         logger.debug("File tree fetched: %d entries total.", len(entries))
-        return entries
+        return entries, bool(tree.truncated)
 
     def get_file_content(
         self,
         repo: Repository,
         file_path: str,
         branch: str,
+        expected_sha: Optional[str] = None,
     ) -> Optional[str]:
         """
         Fetch the decoded text content of a single file.
@@ -232,15 +282,23 @@ class GitHubClient:
         Args:
             repo:      PyGithub repository object.
             file_path: Path to the file within the repository.
-            branch:    Branch name from which to read the file.
+            branch:    Branch name or commit SHA from which to read the file.
+            expected_sha: Blob SHA from the repository tree.  When given, the
+                       downloaded bytes are hashed before decoding and must match.
 
         Returns:
             Decoded text content of the file, or ``None`` if the file
             cannot be fetched, decoded, or exceeds the size limit.
+
+        Raises:
+            ContentMismatchError: Both sources returned something other than the expected blob.
         """
         # raw.githubusercontent.com is not counted against the 60/hour
         # anonymous API limit, which the contents API burns one call per file on.
         raw = self._fetch_raw(repo.full_name, file_path, branch)
+        if raw is not None and expected_sha and git_blob_sha(raw, expected_sha) != expected_sha:
+            logger.warning("Raw download of %r is not blob %s; trying the contents API.", file_path, expected_sha[:8])
+            raw = None
         if raw is not None:
             if not raw:
                 logger.debug("Skipping empty file: %r", file_path)
@@ -286,10 +344,17 @@ class GitHubClient:
                 logger.debug("Skipping empty file: %r", file_path)
                 return None
 
-            return _decode_content(file_obj, file_path)
+            data = _content_bytes(file_obj, file_path)
+            if data is None:
+                return None
+            if expected_sha and git_blob_sha(data, expected_sha) != expected_sha:
+                raise ContentMismatchError(f"{file_path!r} does not match blob {expected_sha} listed in the repository tree")
+            return _decode_bytes(data, file_path)
 
         try:
             return self._with_retry(_do_fetch, context=f"get_file_content({file_path})")
+        except ContentMismatchError:
+            raise
         except GitHubClientError as exc:
             logger.error("Could not fetch file %r: %s", file_path, exc)
             return None
@@ -460,19 +525,16 @@ class GitHubClient:
 # Content decoding helper (module-level, used by get_file_content)
 # ---------------------------------------------------------------------------
 
-def _decode_content(file_obj: Any, file_path: str) -> Optional[str]:
+def _content_bytes(file_obj: Any, file_path: str) -> Optional[bytes]:
     """
-    Decode a PyGithub ContentFile into a UTF-8 string.
-
-    Tries UTF-8 first, then falls back to latin-1.  Returns ``None``
-    if neither encoding succeeds or if the content field is missing.
+    Extract the raw bytes of a PyGithub ContentFile.
 
     Args:
         file_obj:  PyGithub ContentFile object.
         file_path: Path string (used only in log messages).
 
     Returns:
-        Decoded text string, or ``None``.
+        The file's bytes, or ``None`` if the content field is missing.
     """
     raw_bytes: Optional[bytes] = None
 
@@ -490,7 +552,7 @@ def _decode_content(file_obj: Any, file_path: str) -> Optional[str]:
         logger.debug("No content bytes for %r — skipping.", file_path)
         return None
 
-    return _decode_bytes(raw_bytes, file_path)
+    return raw_bytes
 
 
 def _decode_bytes(raw_bytes: bytes, file_path: str) -> Optional[str]:

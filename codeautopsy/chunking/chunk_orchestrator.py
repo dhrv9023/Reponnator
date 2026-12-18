@@ -646,6 +646,12 @@ def _load_call_graph(path: Path) -> CallGraph:
         logger.warning("call_graph.json not found — using empty graph")
         return CallGraph(repo_owner="", repo_name="")
     d = json.loads(path.read_text(encoding="utf-8"))
+    from graph.call_graph_schema import SUPPORTED_SCHEMA_VERSION, UnsupportedSchemaVersion
+    version = d.get("schema_version", 1)
+    if not isinstance(version, int) or version > SUPPORTED_SCHEMA_VERSION:
+        # This loader reads only the qualified-name compatibility view (nodes/adjacency/edges
+        # fields that exist in schema 1 and 2).  A newer layout may change their meaning.
+        raise UnsupportedSchemaVersion(f"{path}: schema_version={version!r}")
     from parsing import CallEdge
 
     def _edge(e: dict):

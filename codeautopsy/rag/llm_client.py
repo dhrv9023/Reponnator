@@ -45,6 +45,7 @@ class LLMClient:
         """Initialize LLM client based on LLM_PROVIDER env var or config."""
         self.provider = os.getenv("LLM_PROVIDER", LLM_PROVIDER).lower()
         self.last_request_time = 0.0
+        self.last_usage: Optional[dict] = None   # token counts of the last answer, when the provider reports them
         
         if self.provider == "ollama":
             self._init_ollama()
@@ -317,6 +318,12 @@ class LLMClient:
                 )
 
                 self.last_request_time = time.time()
+                try:                                    # token counts for callers that report cost (story pipeline); optional
+                    um = response.usage_metadata
+                    self.last_usage = {"prompt_tokens": int(um.prompt_token_count or 0), "completion_tokens": int(um.candidates_token_count or 0),
+                                       "total_tokens": int(um.total_token_count or 0)}
+                except Exception:
+                    self.last_usage = None
 
                 candidate = response.candidates[0] if response.candidates else None
                 if candidate is not None and candidate.finish_reason.name == "MAX_TOKENS":

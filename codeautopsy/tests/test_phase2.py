@@ -493,43 +493,35 @@ class TestFullPipelineIntegration:
 
     These require Phase 1 to have been run for pallets/itsdangerous.
     Run with:  pytest tests/test_phase2.py -v -m integration
+
+    They work on a temporary copy: parsing rewrites ``parsed/``, which must not happen to real data.
     """
 
-    def test_parse_produces_manifest(self, tmp_path):
+    @pytest.fixture
+    def repo_copy(self, real_repo_copy):
+        return real_repo_copy("pallets__itsdangerous")
+
+    def test_parse_produces_manifest(self, repo_copy):
         """If pallets/itsdangerous is already fetched, parse it."""
-        import config as cfg
         from parsing.parse_orchestrator import parse_repository
 
-        folder = cfg.DATA_DIR / "pallets__itsdangerous"
-        if not (folder / "manifest.json").exists():
-            pytest.skip("pallets/itsdangerous not fetched. Run: python main.py ingest pallets/itsdangerous")
-
+        folder = repo_copy
         manifest = parse_repository(folder, force_reparse=True)
         assert manifest.total_files_parsed > 0
         assert manifest.total_functions_extracted > 0
         assert (folder / "parsed" / "parse_manifest.json").exists()
 
-    def test_functions_extracted_gt_zero(self):
-        import config as cfg
+    def test_functions_extracted_gt_zero(self, repo_copy):
         from parsing.parse_orchestrator import parse_repository
 
-        folder = cfg.DATA_DIR / "pallets__itsdangerous"
-        if not (folder / "manifest.json").exists():
-            pytest.skip("pallets/itsdangerous not fetched.")
-
-        manifest = parse_repository(folder)
+        manifest = parse_repository(repo_copy)
         assert manifest.total_functions_extracted > 0
         assert manifest.total_classes_extracted >= 0
 
-    def test_no_crash_on_all_files(self):
-        import config as cfg
+    def test_no_crash_on_all_files(self, repo_copy):
         from parsing.parse_orchestrator import parse_repository
 
-        folder = cfg.DATA_DIR / "pallets__itsdangerous"
-        if not (folder / "manifest.json").exists():
-            pytest.skip("pallets/itsdangerous not fetched.")
-
-        manifest = parse_repository(folder)
+        manifest = parse_repository(repo_copy)
         assert manifest.total_files_failed == 0 or manifest.total_files_failed < manifest.total_files_parsed
 
 

@@ -1,245 +1,121 @@
 /**
- * StoryPage.tsx — Cinematic Architectural Story Experience
+ * StoryPage — the evidence-backed story of one repository (Phase 5).
  *
- * Features:
- * - Animated cinematic loading screen
- * - Parallax hero with animated gradient
- * - Typewriter reveal for primary commitment
- * - Scroll-driven chapter entrances with staggered animations
- * - 3D-tilt module cards with glow effects
- * - Floating ambient particle field
- * - Animated chapter timeline
+ * Seven sections of claims. Every claim carries its label (Documented / Observed in source / Inferred / Not established),
+ * its evidence strength, and the result of the claim-support check; its evidence opens in place and links to the exact
+ * lines at the analysed commit and to the architecture views. The page says plainly when the story is facts only, was not
+ * checked, or describes an older analysis. Nothing is invented in the browser: no demo story, no fallback narrative.
  */
-
-import { useEffect, useState, useRef, useCallback } from 'react';
-import { useStoryData } from './useStoryData';
-import { CinematicLoader } from './CinematicLoader';
-import { StoryHero } from './StoryHero';
-import { ChapterSection } from './ChapterSection';
-import { ModuleGrid } from './ModuleGrid';
-import { MetaphoreQuote } from './MetaphoreQuote';
-import { StoryFooter } from './StoryFooter';
+import { useMemo, useState } from 'react';
+import { ClaimCard, openView } from './ClaimCard';
 import { ParticleField } from './ParticleField';
+import type { Fact } from './types';
+import { TYPE_HELP, TYPE_LABEL, type ClaimType } from './types';
+import { useStoryData } from './useStoryData';
+import './story.css';
 
-interface StoryPageProps {
-  repoKey?: string;
-  onNodeHighlight?: (moduleId: string) => void;
-}
+const STATUS: Record<string, { label: string; tone: string }> = {
+  complete: { label: 'Checked', tone: 'ok' },
+  partial: { label: 'Partly from facts', tone: 'warn' },
+  unverified: { label: 'Not support-checked', tone: 'warn' },
+  facts_only: { label: 'Facts only', tone: 'bad' },
+};
 
-export function StoryPage({ repoKey, onNodeHighlight }: StoryPageProps) {
-  const { story, meta, isLoading, error } = useStoryData(repoKey);
-  const [scrollProgress, setScrollProgress] = useState(0);
-  const [loadingPhase, setLoadingPhase] = useState<'loading' | 'reveal' | 'done'>('loading');
-  const [visibleChapters, setVisibleChapters] = useState<Set<number>>(new Set());
-  const contentRef = useRef<HTMLDivElement>(null);
+export function StoryPage({ repoKey }: { repoKey?: string }) {
+  const { envelope, loading, error, generating, jobError, generate } = useStoryData(repoKey);
+  const [showRejected, setShowRejected] = useState(false);
+  const story = envelope?.story ?? null;
+  const facts = useMemo(() => Object.fromEntries((story?.facts ?? []).map((f) => [f.id, f])) as Record<string, Fact>, [story]);
 
-  // Cinematic loading: wait for data then play reveal
-  useEffect(() => {
-    if (!isLoading && (story || error)) {
-      const t = setTimeout(() => {
-        setLoadingPhase('reveal');
-        setTimeout(() => setLoadingPhase('done'), 1200);
-      }, 600);
-      return () => clearTimeout(t);
-    }
-  }, [isLoading, story, error]);
-
-  // Scroll progress
-  useEffect(() => {
-    const handleScroll = () => {
-      const winH = window.innerHeight;
-      const docH = document.documentElement.scrollHeight;
-      const top = window.scrollY;
-      setScrollProgress(Math.min(100, Math.max(0, (top / (docH - winH)) * 100)));
-    };
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
-
-  // IntersectionObserver for chapter reveals
-  const chapterRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const setChapterRef = useCallback((i: number) => (el: HTMLDivElement | null) => {
-    chapterRefs.current[i] = el;
-  }, []);
-
-  useEffect(() => {
-    if (loadingPhase !== 'done') return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            const idx = Number(entry.target.getAttribute('data-chapter'));
-            setVisibleChapters((prev) => new Set([...prev, idx]));
-          }
-        });
-      },
-      { threshold: 0.12, rootMargin: '0px 0px -80px 0px' }
-    );
-    chapterRefs.current.forEach((el) => el && observer.observe(el));
-    return () => observer.disconnect();
-  }, [loadingPhase, story]);
-
-  // ── Loading Screen ──
-  if (loadingPhase === 'loading' || (loadingPhase === 'reveal' && isLoading)) {
-    return <CinematicLoader phase={isLoading ? 'loading' : 'reveal'} />;
+  if (loading) return <div className="st-root"><p className="st-center" role="status">Loading the story…</p></div>;
+  if (error || !repoKey) {
+    return <div className="st-root"><div className="st-center"><h2>The story could not be loaded</h2><p>{error}</p></div></div>;
   }
 
-  // ── Error State ──
-  if (error || !story || !meta) {
+  const genButton = (label: string, force: boolean) => (
+    <button type="button" className="st-primary" disabled={!!generating} onClick={() => generate(force)}>{generating ? `${generating.step} (${generating.percent}%)` : label}</button>
+  );
+
+  if (!story) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ background: 'var(--bg-primary)' }}>
-        <div className="text-center max-w-md px-6">
-          <div className="text-7xl mb-6 animate-bounce">📖</div>
-          <h2 className="text-3xl font-bold mb-3" style={{ color: 'var(--text-primary)' }}>
-            Story Not Found
-          </h2>
-          <p className="mb-8 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-            {error || 'No architectural story available for this repository.'}
-          </p>
-          <button
-            onClick={() => window.history.back()}
-            className="px-8 py-3 rounded-xl font-semibold text-white transition-all duration-300 hover:scale-105 active:scale-95"
-            style={{ background: 'linear-gradient(135deg, #6366f1, #8b5cf6)' }}
-          >
-            Go Back
-          </button>
+      <div className="st-root">
+        <div className="st-center">
+          <h2>No evidence-backed story yet</h2>
+          <p>{envelope?.legacy ? 'This repository only has a story in the old narrative format. It was not built from evidence and is not shown.' : 'The story is built from the analysis of this repository: facts first, then claims checked against them.'}</p>
+          {genButton('Generate the story', true)}
+          {jobError && <p className="st-banner bad">{jobError}</p>}
         </div>
       </div>
     );
   }
 
-  const chapters = [
-    { id: 0, label: 'Origin Story', content: story.origin_story, color: '#6366f1', icon: '🌱' },
-    { id: 1, label: 'How It Flows', content: story.how_it_flows, color: '#8b5cf6', icon: '🌊' },
-    { id: 2, label: 'Key Modules', content: null, color: '#3b82f6', icon: '🧩' },
-    { id: 3, label: 'Design Tensions', content: story.design_tensions, color: '#f59e0b', icon: '⚖️' },
-    { id: 4, label: 'Founding Metaphor', content: null, color: '#10b981', icon: '🔮' },
-    { id: 5, label: 'Verdict', content: story.verdict, color: '#ec4899', icon: '🏁' },
-  ];
-
+  const st = STATUS[story.status];
+  const g = story.generation;
+  const c = story.counts;
   return (
-    <div
-      className="relative min-h-screen overflow-x-hidden"
-      style={{ background: 'var(--bg-primary)' }}
-    >
-      {/* ── Scroll Progress Bar ── */}
-      <div
-        className="fixed top-0 left-0 h-0.5 z-50 transition-all duration-150"
-        style={{
-          width: `${scrollProgress}%`,
-          background: 'linear-gradient(90deg, #6366f1, #8b5cf6, #ec4899)',
-          boxShadow: '0 0 12px rgba(139, 92, 246, 0.8)',
-        }}
-      />
-
-      {/* ── Ambient Particle Field ── */}
+    <div className="st-root">
       <ParticleField />
+      <header className="st-hero">
+        <p className="st-kicker">Repponator · evidence-backed story</p>
+        <h1>{story.repo}</h1>
+        <p className="st-sub">
+          {story.pinned && story.commit_sha ? <>Analysed at commit <a className="mono" href={`https://github.com/${story.repo}/tree/${story.commit_sha}`} target="_blank" rel="noopener noreferrer">{story.commit_sha.slice(0, 10)}</a></> : <span>Not pinned to a commit</span>}
+          {' · '}<span className={`st-status ${st.tone}`}>{st.label}</span>
+        </p>
+        <dl className="st-counts">
+          <div><dt>claims</dt><dd>{c.claims}</dd></div>
+          {(['documented', 'observed', 'inferred', 'not_established'] as ClaimType[]).map((t) => <div key={t} title={TYPE_HELP[t]}><dt>{TYPE_LABEL[t].toLowerCase()}</dt><dd>{c[t] ?? 0}</dd></div>)}
+          <div title="Claims the model wrote that failed the checks"><dt>rejected</dt><dd>{(c.rejected_layer_a ?? 0) + (c.rejected_layer_b ?? 0)}</dd></div>
+        </dl>
+        <p className="st-meta">
+          {g.mode === 'model' ? `Claims by ${g.model ?? 'the model'} from ${c.facts} analysis facts` : `${c.facts} analysis facts, stated directly`}
+          {` · ${g.duration_s.toFixed(1)} s`}{g.prompt_tokens ? ` · ${g.prompt_tokens + (g.completion_tokens ?? 0)} tokens` : ''}{` · prompt v${g.prompt_version}`}
+        </p>
+        <div className="st-actions">{genButton('Regenerate', true)}</div>
+      </header>
 
-      {/* ── Hero Section ── */}
-      <StoryHero
-        meta={meta}
-        commitment={story.primary_commitment}
-        projectSummary={story.project_summary}
-        techStack={story.tech_stack}
-        purposeConfidence={story.purpose_confidence}
-        purposeEvidence={story.purpose_evidence}
-      />
-
-      {/* ── Chapter Timeline + Content ── */}
-      <div ref={contentRef} className="relative z-10 max-w-5xl mx-auto px-6 pb-32">
-
-        {/* Chapter Nav Dots (sticky sidebar) */}
-        <div className="fixed right-6 top-1/2 -translate-y-1/2 z-40 hidden xl:flex flex-col gap-3">
-          {chapters.map((ch) => (
-            <button
-              key={ch.id}
-              onClick={() => chapterRefs.current[ch.id]?.scrollIntoView({ behavior: 'smooth' })}
-              title={ch.label}
-              className="group relative flex items-center justify-end gap-2"
-            >
-              <span
-                className="hidden group-hover:block text-xs font-medium px-2 py-1 rounded-md whitespace-nowrap"
-                style={{
-                  background: 'var(--bg-glass)',
-                  color: 'var(--text-primary)',
-                  backdropFilter: 'blur(8px)',
-                  border: '1px solid var(--border-color)',
-                }}
-              >
-                {ch.label}
-              </span>
-              <div
-                className="w-2.5 h-2.5 rounded-full transition-all duration-300"
-                style={{
-                  background: visibleChapters.has(ch.id) ? ch.color : 'var(--border-color)',
-                  boxShadow: visibleChapters.has(ch.id) ? `0 0 10px ${ch.color}88` : 'none',
-                  transform: visibleChapters.has(ch.id) ? 'scale(1.3)' : 'scale(1)',
-                }}
-              />
-            </button>
-          ))}
-        </div>
-
-        {/* ── Chapters ── */}
-        <div className="space-y-0">
-          {chapters.map((ch, idx) => (
-            <div
-              key={ch.id}
-              ref={setChapterRef(ch.id)}
-              data-chapter={ch.id}
-              className="transition-all duration-1000 ease-out"
-              style={{
-                opacity: visibleChapters.has(ch.id) ? 1 : 0,
-                transform: visibleChapters.has(ch.id) ? 'translateY(0)' : 'translateY(60px)',
-                transitionDelay: `${idx * 80}ms`,
-              }}
-            >
-              {ch.id === 2 ? (
-                /* Key Modules */
-                <ChapterSection label={ch.label} icon={ch.icon} color={ch.color} visible={visibleChapters.has(ch.id)}>
-                  <ModuleGrid
-                    modules={story.key_modules}
-                    onNodeHighlight={onNodeHighlight}
-                    visible={visibleChapters.has(ch.id)}
-                  />
-                </ChapterSection>
-              ) : ch.id === 4 ? (
-                /* Founding Metaphor */
-                <ChapterSection label={ch.label} icon={ch.icon} color={ch.color} visible={visibleChapters.has(ch.id)}>
-                  <MetaphoreQuote text={story.founding_metaphor} color={ch.color} />
-                </ChapterSection>
-              ) : (
-                /* Regular text chapter */
-                <ChapterSection label={ch.label} icon={ch.icon} color={ch.color} visible={visibleChapters.has(ch.id)}>
-                  <p
-                    className="text-lg leading-relaxed"
-                    style={{ color: 'var(--text-secondary)', fontSize: '1.125rem', lineHeight: '1.85' }}
-                  >
-                    {ch.content}
-                  </p>
-                </ChapterSection>
-              )}
-            </div>
-          ))}
-        </div>
-
-        {/* ── Footer ── */}
-        <div
-          className="mt-24 transition-all duration-1000 ease-out"
-          style={{ opacity: visibleChapters.size > 3 ? 1 : 0, transform: visibleChapters.size > 3 ? 'translateY(0)' : 'translateY(40px)' }}
-        >
-          <StoryFooter meta={meta} />
-        </div>
+      <div className="st-banners">
+        {!envelope!.is_current && <div className="st-banner bad" role="alert"><strong>This story describes an older analysis.</strong> {envelope!.stale_reasons.join(' ')} Regenerate it before relying on it.</div>}
+        {story.status !== 'complete' && <div className={`st-banner ${st.tone}`}>{story.status_detail}</div>}
+        {story.status === 'complete' && <div className="st-banner ok">{story.status_detail}</div>}
+        {jobError && <div className="st-banner bad">Last generation: {jobError}</div>}
       </div>
 
-      {/* Print Styles */}
-      <style>{`
-        @media print {
-          .fixed, .particle-field { display: none !important; }
-          body { background: white !important; }
-          * { color: black !important; background: white !important; }
-        }
-      `}</style>
+      <aside className="st-legend" aria-label="How to read this page">
+        {(['documented', 'observed', 'inferred', 'not_established'] as ClaimType[]).map((t) => <p key={t}><span className={`st-type t-${t}`}>{TYPE_LABEL[t]}</span> {TYPE_HELP[t]}</p>)}
+        <p className="st-muted">Evidence strength says how direct the evidence is, not how likely the claim is. The support check is a second model reading the facts: a filter, not a proof.</p>
+      </aside>
+
+      <nav className="st-toc" aria-label="Sections">{story.sections.map((s) => <a key={s.id} href={`#st-${s.id}`}><span>{s.number}</span>{s.title}</a>)}</nav>
+
+      <main className="st-sections">
+        {story.sections.map((s) => (
+          <section key={s.id} id={`st-${s.id}`} className="st-section">
+            <header>
+              <span className="st-num">{s.number}</span>
+              <div><h2>{s.title}</h2><p className="st-purpose">{s.purpose}</p></div>
+            </header>
+            {s.links.length > 0 && <div className="st-views">{s.links.map((v, i) => <button key={i} type="button" onClick={() => openView(repoKey, v)}>Open {v.label} →</button>)}</div>}
+            {s.note && <p className="st-note">{s.note}</p>}
+            <div className="st-claims">{s.claims.map((cl) => <ClaimCard key={cl.claim_id} claim={cl} facts={facts} refs={story.references} repoKey={repoKey} pinned={story.pinned} />)}</div>
+          </section>
+        ))}
+      </main>
+
+      {story.rejected.length > 0 && (
+        <section className="st-rejected">
+          <button type="button" aria-expanded={showRejected} onClick={() => setShowRejected(!showRejected)}>{showRejected ? 'Hide' : 'Show'} the {story.rejected.length} claims that were rejected</button>
+          {showRejected && (
+            <ul>{story.rejected.map((r, i) => <li key={i}><p>“{r.text}”</p><p className="st-muted">{r.layer === 'A' ? 'Deterministic check' : 'Support check'}: {r.reasons.join('; ')}</p></li>)}</ul>
+          )}
+        </section>
+      )}
+
+      {envelope!.history.length > 1 && (
+        <details className="st-history"><summary>Earlier generations ({envelope!.history.length})</summary>
+          <ul>{envelope!.history.map((h, i) => <li key={i} className="mono">{h.generated_at} · {h.status} · {h.model ?? 'no model'} · blueprint {h.blueprint_hash} · prompt v{h.prompt_version}</li>)}</ul>
+        </details>
+      )}
     </div>
   );
 }

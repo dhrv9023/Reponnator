@@ -16,8 +16,52 @@ from typing import Any, Optional
 
 
 # ===========================================================================
+# Schema versioning
+# ===========================================================================
+
+#: Version of the *parser output* (parsed/files/*.json, call_graph.json, entry_points.json,
+#: parse_manifest.json).  Bump it whenever a change would make an old artifact misleading
+#: if read with the new code.  History:
+#:   1 (implicit, no field) — Phases 0/1A: name-only call resolution, bare callee names.
+#:   2 — Phase 1B: file-qualified symbol ids, call sites with chains and real lines,
+#:       resolved/ambiguous/unresolved edges with reasons, evidence-based entry points.
+#:   3 — Phase 5: ``ParsedFile.module_bindings`` (names bound at module level), used to type module-level
+#:       instances such as ``job_manager = JobManager()``.
+#: ``parse_repository`` re-parses instead of loading a cached manifest whose version differs.
+PARSER_SCHEMA_VERSION: int = 3
+
+
+# ===========================================================================
 # Core data structures
 # ===========================================================================
+
+@dataclasses.dataclass
+class ParsedCallSite:
+    """One call expression found in source (Phase 1B).
+
+    ``name`` is the last identifier (the legacy "bare" callee name).  ``chain`` is the
+    full dotted expression when it is made only of identifiers (``self.store.save``,
+    ``services.payment.process_payment``); for anything else (``get().x()``,
+    ``items[0]()``) the receiver is not a plain name chain and ``chain`` is ``""``.
+
+    ``receiver`` is everything before the final ``.name`` (``"self.store"``); it is
+    ``"super()"`` for ``super().m()`` and ``"<expr>"`` for other computed receivers.
+    ``kind``: ``"direct"`` (``f()``), ``"attribute"`` (``a.b()``), ``"dynamic"``
+    (callee is itself an expression, e.g. ``f()()`` or ``table[k]()``).
+    """
+
+    name:        str
+    line:        int                    # 1-based line of the call expression itself
+    chain:       str          = ""
+    receiver:    str          = ""
+    kind:        str          = "direct"
+    column:      int          = 0
+    context:     str          = ""      # the source line, stripped and truncated
+    assigned_to: str          = ""      # ``x`` in ``x = Call(...)`` (module-level facts)
+    in_main_block: bool       = False   # inside ``if __name__ == "__main__":``
+    line_exact:  bool         = True    # False for languages whose parser only knows the function start
+
+
 
 @dataclasses.dataclass
 class ParsedParameter:
@@ -50,8 +94,24 @@ class ParsedFunction:
     is_static:      bool           = False
     is_async:       bool           = False
     decorators:     list[str]      = dataclasses.field(default_factory=list)
-    calls:          list[str]      = dataclasses.field(default_factory=list)
+    calls:          list[str]      = dataclasses.field(default_factory=list)   # legacy: unique bare callee names
     complexity_score: int          = 0
+    # --- Phase 1B ---------------------------------------------------------
+    #: Enclosing scope chain, outermost first, dot-joined: "" for module level,
+    #: "Signer" for a method, "Signer.sign" for a function nested inside that method.
+    #: ``qualified_name`` keeps its older (lossier) meaning for existing consumers.
+    scope:          str            = ""
+    #: Calls made by THIS function's own body (calls inside nested defs belong to the
+    #: nested function).  Empty for parsers that only supply ``calls``.
+    call_sites:     list[ParsedCallSite] = dataclasses.field(default_factory=list)
+    #: True when the parser filled ``call_sites`` (so an empty list means "makes no calls", not "unknown").
+    has_call_sites: bool           = False
+    #: Every name this function body (re)binds: ``{"target": "x" | "self.store", "ctor": "Store" | "", "line": n}``.
+    #: ``ctor`` is the called name chain when the right-hand side is ``Name(...)`` /
+    #: ``mod.Name(...)`` and "" for anything else (loop variables, ``with ... as``, other
+    #: expressions).  ``= None`` is not recorded.  Used ONLY for the labelled, inferred
+    #: receiver typing in symbol_resolver (``x = Store(); x.save()``).
+    bindings:       list[dict]     = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass
@@ -109,6 +169,16 @@ class ParsedFile:
     has_exports:      bool                 = False
     parse_errors:     list[str]            = dataclasses.field(default_factory=list)
     parse_success:    bool                 = True
+    #: Phase 1B: calls executed at import time (module / class body), e.g. ``app = FastAPI()``
+    #: or ``main()`` under ``if __name__ == "__main__"``.  Used for entry-point evidence.
+    module_call_sites: list[ParsedCallSite] = dataclasses.field(default_factory=list)
+    #: Phase 1B: line of an AST-verified ``if __name__ == "__main__":`` (0 = none).
+    main_block_line:  int                  = 0
+    #: Phase 5: names bound at module level (``{"target", "ctor", "line"}``, same shape as ``ParsedFunction.bindings``;
+    #: class bodies excluded).  Empty for languages other than Python and for records written before schema 3.
+    module_bindings:  list[dict]           = dataclasses.field(default_factory=list)
+    #: Schema of the parser that produced this record (0 = written before versioning, i.e. pre-1B).
+    parser_schema:    int                  = 0
 
 
 @dataclasses.dataclass
@@ -125,15 +195,39 @@ class DependencyEdge:
 
 @dataclasses.dataclass
 class CallEdge:
-    """One directed call from one function to another."""
+    """One call relationship from one function to a (possibly unknown) target.
+
+    The first seven fields are the Phase 0/1A contract and are unchanged in meaning
+    except ``call_line`` (now the real call-site line, see ``line_exact``).
+
+    ``status``: ``"resolved"`` (exactly one target), ``"ambiguous"`` (several candidate
+    targets, none chosen — see ``candidates``) or ``"unresolved"`` (no target; see ``reason``).
+    ``basis`` (resolved only): ``"established"`` = a language-level fact (same-module
+    definition, explicit import, ``self.m()`` inside the defining class, ``Class.m``);
+    ``"inferred"`` = a heuristic (the only repo-wide definition of a name nothing else
+    explains).  ``evidence`` names the rule that fired.
+    """
 
     caller_file:      str
     caller_function:  str
     caller_qualified: str
-    callee_name:      str             # raw name as it appears in code
+    callee_name:      str             # last identifier as it appears in code
     callee_resolved:  Optional[str]   # resolved qualified name if possible
     call_line:        int
     is_resolved:      bool            = False
+    # --- Phase 1B ---------------------------------------------------------
+    caller_symbol:    str             = ""     # "<file>::<scope>.<name>"
+    callee_symbol:    Optional[str]   = None   # same format; None unless status == "resolved"
+    callee_chain:     str             = ""     # "self.store.save" ("" if not a plain name chain)
+    receiver:         str             = ""
+    status:           str             = ""     # resolved | ambiguous | unresolved ("" = pre-1B edge)
+    reason:           str             = ""     # why not resolved (see resolution_metrics.REASONS)
+    basis:            str             = ""     # established | inferred (resolved only)
+    evidence:         str             = ""     # e.g. "import_member", "self_method", "same_module"
+    candidates:       list[str]       = dataclasses.field(default_factory=list)   # ambiguous only
+    sites:            int             = 1      # call expressions grouped into this edge
+    line_exact:       bool            = True
+    context:          str             = ""
 
 
 @dataclasses.dataclass
@@ -159,6 +253,19 @@ class CallGraph:
     nodes:             list[str]                = dataclasses.field(default_factory=list)
     adjacency:         dict[str, list[str]]     = dataclasses.field(default_factory=dict)
     reverse_adjacency: dict[str, list[str]]     = dataclasses.field(default_factory=dict)
+    # --- Phase 1B ---------------------------------------------------------
+    #: Version of this file's layout (absent in older files == 1).  ``nodes`` /
+    #: ``adjacency`` / ``reverse_adjacency`` above stay in *qualified-name* space for
+    #: existing consumers (names that collide across files are merged there — a
+    #: documented lossy compatibility view).  The collision-free view is ``symbols`` +
+    #: ``symbol_adjacency`` + the ``caller_symbol`` / ``callee_symbol`` edge fields.
+    schema_version:    int                      = 2
+    symbols:           list[dict]               = dataclasses.field(default_factory=list)
+    symbol_adjacency:  dict[str, list[str]]     = dataclasses.field(default_factory=dict)
+    #: Distinct call expressions seen (one per caller + chain) and how many were Python builtins
+    #: (skipped, not edges).  -1 = not recorded (graph written by the legacy builder).
+    calls_extracted:   int                      = -1
+    builtin_calls_skipped: int                  = -1
 
 
 @dataclasses.dataclass
@@ -180,6 +287,17 @@ class ParseManifest:
     detected_patterns:       list[str]  = dataclasses.field(default_factory=list)
     entry_points:            list[str]  = dataclasses.field(default_factory=list)
     errors:                  list[str]  = dataclasses.field(default_factory=list)
+    # Phase 1A: call-resolution measurements (see parsing/resolution_metrics.py).
+    # Empty for parse runs made before Phase 1A; consumers must treat {} as "not measured".
+    resolution_metrics:      dict       = dataclasses.field(default_factory=dict)
+    #: Phase 1B: parser output schema version this manifest (and its sibling artifacts) were
+    #: written with.  0 = manifest predates versioning (treated as incompatible).
+    schema_version:          int        = 0
+    #: Phase 2: counts from repository_evidence.json ({} = evidence extraction did not run or failed).
+    evidence_summary:        dict       = dataclasses.field(default_factory=dict)
+    #: Phase 3: outcome of building repo_blueprint.json.  ``status`` is complete | partial | failed
+    #: ("failed" comes with ``error``); {} = written before Phase 3.
+    blueprint_summary:       dict       = dataclasses.field(default_factory=dict)
 
 
 # ===========================================================================

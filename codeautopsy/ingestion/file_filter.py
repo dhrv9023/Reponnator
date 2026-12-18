@@ -26,6 +26,7 @@ from config import (
     BINARY_DETECTION_SAMPLE_BYTES,
     BINARY_NULL_BYTE_THRESHOLD,
     BINARY_NONPRINTABLE_THRESHOLD,
+    get_infra_file_label,
     is_doc_or_manifest_file,
 )
 from utils.logger import get_logger
@@ -210,7 +211,8 @@ def should_fetch_file(path: str, size_bytes: int) -> tuple[bool, str]:
 
     # 3. Unsupported extension — root-level READMEs and manifests are let
     #    through: they state the project's purpose, which code alone cannot.
-    if not is_supported_code_file(path) and not is_doc_or_manifest_file(path):
+    #    Docker/Compose/CI/Kubernetes files feed the Phase 2 evidence extractors.
+    if not is_supported_code_file(path) and not is_doc_or_manifest_file(path) and get_infra_file_label(path) is None:
         suffix = PurePosixPath(path).suffix or "(no extension)"
         reason = f"unsupported extension: {suffix}"
         logger.debug("SKIP %r — %s", path, reason)
@@ -230,14 +232,14 @@ def should_fetch_file(path: str, size_bytes: int) -> tuple[bool, str]:
 
 def get_doc_file_label(path: str) -> Optional[str]:
     """
-    Return a display label (e.g. ``"Markdown"``, ``"TOML"``) for a README or
-    package manifest, or ``None`` if *path* is not one.
+    Return a display label (e.g. ``"Markdown"``, ``"TOML"``, ``"Dockerfile"``) for a README,
+    package manifest or infrastructure file, or ``None`` if *path* is none of these.
 
     Deliberately separate from :func:`get_file_language` so docs never count
     toward language statistics or reach a Tree-sitter parser.
     """
     if not is_doc_or_manifest_file(path):
-        return None
+        return get_infra_file_label(path)
     return DOC_AND_MANIFEST_FILES[PurePosixPath(path).name.lower()]
 
 

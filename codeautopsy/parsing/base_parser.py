@@ -31,6 +31,7 @@ from config import (
     STDLIB_MODULES_PYTHON,
 )
 from parsing import (
+    PARSER_SCHEMA_VERSION,
     ParsedClass,
     ParsedFile,
     ParsedFunction,
@@ -174,6 +175,24 @@ class BaseParser(ABC):
         file_path: str,
     ) -> bool:
         """Return True if this file is likely a program entry point."""
+
+    # -----------------------------------------------------------------------
+    # Optional Phase 1B hooks (default: nothing extracted)
+    # -----------------------------------------------------------------------
+
+    def extract_module_call_sites(
+        self, tree: object, source_bytes: bytes, file_path: str
+    ) -> list:
+        """Calls executed at import time (module / class body).  Python overrides this."""
+        return []
+
+    def extract_module_bindings(self, tree: object, source_bytes: bytes, file_path: str) -> list:
+        """Names bound at module level (``x = Foo()``).  Python overrides this."""
+        return []
+
+    def find_main_block_line(self, tree: object, source_bytes: bytes) -> int:
+        """1-based line of a verified ``if __name__ == "__main__"`` block, else 0."""
+        return 0
 
     # -----------------------------------------------------------------------
     # Concrete shared logic
@@ -339,6 +358,13 @@ class BaseParser(ABC):
         imports          = self._safe_extract(self.extract_imports,           tree, source_bytes, file_path, "imports")
         global_vars      = self._safe_extract(self.extract_global_variables,  tree, source_bytes, file_path, "global_variables")
         is_entry         = self._safe_detect(self.detect_entry_point,         tree, source_bytes, file_path)
+        module_sites     = self._safe_extract(self.extract_module_call_sites, tree, source_bytes, file_path, "module_call_sites")
+        module_binds     = self._safe_extract(self.extract_module_bindings,   tree, source_bytes, file_path, "module_bindings")
+        try:
+            main_block_line = int(self.find_main_block_line(tree, source_bytes) or 0)
+        except Exception as exc:
+            logger.warning("Error locating __main__ block in %r: %s", file_path, exc)
+            main_block_line = 0
 
         # ------------------------------------------------------------------
         # Detect main block and exports from source text (fast, no AST)
@@ -376,6 +402,10 @@ class BaseParser(ABC):
             has_exports=has_exports,
             parse_errors=parse_errors,
             parse_success=parse_success,
+            module_call_sites=module_sites,
+            module_bindings=module_binds,
+            main_block_line=main_block_line,
+            parser_schema=PARSER_SCHEMA_VERSION,
         )
 
     # -----------------------------------------------------------------------

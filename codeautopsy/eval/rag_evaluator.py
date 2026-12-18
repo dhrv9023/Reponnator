@@ -78,6 +78,12 @@ class QuestionResult:
     citation_recall: float
     answer: str
     retrieved_chunk_ids: list[str] = field(default_factory=list)
+    # Which metrics this question can legitimately contribute to.  A metric
+    # without ground truth is NOT scored (it is excluded from averages), so a
+    # missing label can never show up as a good number.
+    has_chunk_ground_truth: bool = False
+    has_function_ground_truth: bool = False
+    has_reference_answer: bool = False
 
 
 @dataclass
@@ -94,6 +100,11 @@ class EvalReport:
     ragas_scores: dict = field(default_factory=dict)
     passed_ci: bool = False
     failure_reasons: list[str] = field(default_factory=list)
+    # Coverage — how many questions each metric average is actually based on.
+    n_chunk_labeled: int = 0
+    n_function_labeled: int = 0
+    n_reference_labeled: int = 0
+    questions_skipped: int = 0
 
     def summary(self) -> dict:
         return {
@@ -105,6 +116,12 @@ class EvalReport:
             "faithfulness":         round(self.avg_faithfulness, 3),
             "citation_precision":   round(self.avg_citation_precision, 3),
             "citation_recall":      round(self.avg_citation_recall, 3),
+            "labeled_questions": {
+                "retrieval (chunk ids)":  self.n_chunk_labeled,
+                "citation (functions)":   self.n_function_labeled,
+                "reference answer":       self.n_reference_labeled,
+            },
+            "questions_skipped":    self.questions_skipped,
             "passed_ci":            self.passed_ci,
             "failure_reasons":      self.failure_reasons,
             "ragas":                self.ragas_scores,
@@ -141,10 +158,15 @@ class RAGEvaluator:
             logger.warning("Golden dataset not found at %s", self._golden_path)
             return
         with open(self._golden_path, encoding="utf-8") as f:
-            for line in f:
+            for lineno, line in enumerate(f, start=1):
                 line = line.strip()
-                if line:
+                if not line or line.startswith("#"):      # blank / documentation line
+                    continue
+                try:
                     self._golden.append(json.loads(line))
+                except json.JSONDecodeError as exc:
+                    # A silently skipped row would shrink the benchmark unnoticed.
+                    raise ValueError(f"{self._golden_path}:{lineno}: invalid JSON ({exc})") from exc
         logger.info("Loaded %d golden Q&A pairs", len(self._golden))
 
     # ------------------------------------------------------------------
@@ -166,12 +188,15 @@ class RAGEvaluator:
                               failure_reasons=["No golden data"])
 
         q_results: list[QuestionResult] = []
+        skipped = 0
         pipelines: dict[str, object] = {}
 
         for item in self._golden:
             repo_key = f"{item['repo_owner']}__{item['repo_name']}"
 
-            # Get or create pipeline
+            # Get or create pipeline (an explicitly passed pipeline wins; it used to be ignored)
+            if pipeline is not None:
+                pipelines[repo_key] = pipeline
             if repo_key not in pipelines:
                 pipelines[repo_key] = self._build_pipeline(
                     item['repo_owner'], item['repo_name']
@@ -179,6 +204,7 @@ class RAGEvaluator:
 
             pipe = pipelines[repo_key]
             if pipe is None:
+                skipped += 1            # reported + fails the CI gate (see _ci_gate)
                 continue
 
             result = self._evaluate_single(item, pipe)
@@ -188,18 +214,28 @@ class RAGEvaluator:
             return EvalReport(0, 0, 0, 0, 0, 0, 0, 0, passed_ci=False,
                               failure_reasons=["All pipelines failed to initialize"])
 
-        # Aggregate
-        n = len(q_results)
+        # Aggregate. Each metric is averaged only over the questions that have
+        # ground truth for it; unlabeled questions are excluded, not scored 1.0.
+        def _avg(rows, attr):
+            return sum(getattr(r, attr) for r in rows) / len(rows) if rows else 0.0
+
+        chunk_rows = [r for r in q_results if r.has_chunk_ground_truth]
+        func_rows  = [r for r in q_results if r.has_function_ground_truth]
+        ref_rows   = [r for r in q_results if r.has_reference_answer]
         report = EvalReport(
-            total_questions       = n,
-            avg_recall_at_5       = sum(r.recall_at_5 for r in q_results) / n,
-            avg_mrr_at_10         = sum(r.mrr_at_10 for r in q_results) / n,
-            avg_ndcg_at_5         = sum(r.ndcg_at_5 for r in q_results) / n,
-            avg_bertscore_f1      = sum(r.bertscore_f1 for r in q_results) / n,
-            avg_faithfulness      = sum(r.faithfulness for r in q_results) / n,
-            avg_citation_precision= sum(r.citation_precision for r in q_results) / n,
-            avg_citation_recall   = sum(r.citation_recall for r in q_results) / n,
+            total_questions       = len(q_results),
+            avg_recall_at_5       = _avg(chunk_rows, "recall_at_5"),
+            avg_mrr_at_10         = _avg(chunk_rows, "mrr_at_10"),
+            avg_ndcg_at_5         = _avg(chunk_rows, "ndcg_at_5"),
+            avg_bertscore_f1      = _avg(ref_rows, "bertscore_f1"),
+            avg_faithfulness      = _avg(q_results, "faithfulness"),
+            avg_citation_precision= _avg(func_rows, "citation_precision"),
+            avg_citation_recall   = _avg(func_rows, "citation_recall"),
             question_results      = q_results,
+            n_chunk_labeled       = len(chunk_rows),
+            n_function_labeled    = len(func_rows),
+            n_reference_labeled   = len(ref_rows),
+            questions_skipped     = skipped,
         )
 
         # RAGAS (optional)
@@ -220,7 +256,7 @@ class RAGEvaluator:
 
     def _evaluate_single(self, item: dict, pipeline) -> QuestionResult:
         question   = item["question"]
-        golden_ids = set(item.get("golden_chunk_ids", []))
+        golden_ids = set(self._golden_ids_for(item))
         golden_fns = set(item.get("golden_functions", []))
         reference  = item.get("reference_answer", "")
 
@@ -239,6 +275,9 @@ class RAGEvaluator:
                 bertscore_f1=0.0, faithfulness=0.0,
                 citation_precision=0.0, citation_recall=0.0,
                 answer="[ERROR]",
+                has_chunk_ground_truth=bool(golden_ids),
+                has_function_ground_truth=bool(golden_fns),
+                has_reference_answer=bool(reference),
             )
 
         # Retrieval metrics
@@ -266,7 +305,47 @@ class RAGEvaluator:
             citation_recall=citation_rec,
             answer=answer,
             retrieved_chunk_ids=retrieved_ids,
+            has_chunk_ground_truth=bool(golden_ids),
+            has_function_ground_truth=bool(golden_fns),
+            has_reference_answer=bool(reference),
         )
+
+    # ------------------------------------------------------------------
+    # Ground-truth resolution
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _chunk_rows_for(repo_owner: str, repo_name: str) -> Optional[list[dict]]:
+        """chunks.jsonl rows of a locally chunked repo, or None when unavailable."""
+        try:
+            sys.path.insert(0, str(Path(__file__).parent.parent))
+            from config import DATA_DIR
+            path = Path(DATA_DIR) / f"{repo_owner}__{repo_name}" / "chunks" / "chunks.jsonl"
+            with open(path, encoding="utf-8") as f:
+                return [json.loads(line) for line in f if line.strip()]
+        except (ImportError, OSError, ValueError):
+            return None
+
+    def _golden_ids_for(self, item: dict) -> list[str]:
+        """Golden chunk_ids for a question, preferring the stable refs over stored UUIDs.
+
+        ``golden_chunk_ids`` is a snapshot that goes stale on every re-chunk, which would
+        silently turn correct retrieval into recall 0.  When ``golden_chunk_refs`` exist
+        and the repo's chunks are available, IDs are resolved from the refs; if any ref
+        fails to resolve, a warning is logged and the stored snapshot is used instead.
+        """
+        stored = list(item.get("golden_chunk_ids", []))
+        refs = item.get("golden_chunk_refs")
+        if not refs:
+            return stored
+        rows = self._chunk_rows_for(item.get("repo_owner", ""), item.get("repo_name", ""))
+        if rows is None:
+            return stored
+        ids, problems = resolve_golden_chunk_ids(item, rows)
+        if problems:
+            logger.warning("Golden refs for %s did not fully resolve (%s); using stored ids", item.get("id"), problems[:2])
+            return stored
+        return ids
 
     # ------------------------------------------------------------------
     # Metric implementations
@@ -275,7 +354,7 @@ class RAGEvaluator:
     @staticmethod
     def _recall_at_k(retrieved: list[str], golden: set[str], k: int) -> float:
         if not golden:
-            return 1.0
+            return 0.0      # no ground truth => no evidence; callers must also exclude it
         top_k = set(retrieved[:k])
         return len(top_k & golden) / len(golden)
 
@@ -301,7 +380,7 @@ class RAGEvaluator:
     def _bertscore(hypothesis: str, reference: str) -> float:
         """BERTScore F1. Falls back to simple word overlap if bert_score unavailable."""
         if not reference:
-            return 1.0
+            return 0.0
         try:
             from bert_score import score as bert_score  # type: ignore
             P, R, F = bert_score(
@@ -314,7 +393,7 @@ class RAGEvaluator:
             hyp_words = set(hypothesis.lower().split())
             ref_words = set(reference.lower().split())
             if not ref_words:
-                return 1.0
+                return 0.0
             overlap = hyp_words & ref_words
             prec = len(overlap) / len(hyp_words) if hyp_words else 0
             rec  = len(overlap) / len(ref_words)
@@ -327,8 +406,8 @@ class RAGEvaluator:
         """
         NLI faithfulness. Falls back to lexical overlap if NLI unavailable.
         """
-        if not context:
-            return 0.5   # can't verify without context
+        if not context or not answer.strip():
+            return 0.0   # nothing to verify against / nothing to verify: no evidence of faithfulness
 
         try:
             from sentence_transformers import CrossEncoder  # type: ignore
@@ -336,7 +415,7 @@ class RAGEvaluator:
             import re
             sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', answer) if len(s.strip()) > 20]
             if not sentences:
-                return 1.0
+                raise ValueError("no checkable sentences")   # use the lexical fallback below
             ctx = context[:2000]
             pairs = [(ctx, s) for s in sentences]
             scores = nli.predict(pairs, apply_softmax=True)
@@ -347,22 +426,18 @@ class RAGEvaluator:
             ctx_words = set(context.lower().split())
             ans_words = set(answer.lower().split())
             if not ans_words:
-                return 1.0
+                return 0.0
             return len(ans_words & ctx_words) / len(ans_words)
 
     @staticmethod
     def _citation_precision(cited: set[str], golden: set[str]) -> float:
-        if not cited:
+        if not cited or not golden:
             return 0.0
-        if not golden:
-            return 1.0
         return len(cited & golden) / len(cited)
 
     @staticmethod
     def _citation_recall(cited: set[str], golden: set[str]) -> float:
-        if not golden:
-            return 1.0
-        if not cited:
+        if not golden or not cited:
             return 0.0
         return len(cited & golden) / len(golden)
 
@@ -407,6 +482,13 @@ class RAGEvaluator:
     @staticmethod
     def _ci_gate(report: EvalReport) -> tuple[bool, list[str]]:
         failures = []
+        # A gate that averages over nothing proves nothing: require real labels.
+        if report.n_chunk_labeled == 0:
+            failures.append("No question has golden_chunk_ids — retrieval metrics are unmeasured")
+        if report.n_function_labeled == 0:
+            failures.append("No question has golden_functions — citation metrics are unmeasured")
+        if report.questions_skipped:
+            failures.append(f"{report.questions_skipped} question(s) skipped (pipeline failed to initialise)")
         if report.avg_recall_at_5 < RECALL_AT_5_THRESHOLD:
             failures.append(
                 f"Recall@5 {report.avg_recall_at_5:.3f} < threshold {RECALL_AT_5_THRESHOLD}"
@@ -434,6 +516,85 @@ class RAGEvaluator:
         except Exception as exc:
             logger.error("Could not build pipeline for %s/%s: %s", repo_owner, repo_name, exc)
             return None
+
+
+# ---------------------------------------------------------------------------
+# Ground-truth verification
+# ---------------------------------------------------------------------------
+
+def chunk_ref(c: dict) -> str:
+    """Stable identity of a chunk: ``qualified_name|file:start-end|chunk_type[#subchunk_index]``.
+
+    Unlike ``chunk_id`` (a UUID generated every time the repo is chunked) this only
+    changes when the chunk's content location really changes.
+    """
+    ref = f'{c["qualified_name"]}|{c["file_path"]}:{c["start_line"]}-{c["end_line"]}|{c["chunk_type"]}'
+    sub = c.get("subchunk_index")
+    return ref + (f"#{sub}" if str(sub) not in ("None", "") else "")
+
+
+def resolve_golden_chunk_ids(row: dict, chunk_rows: list[dict]) -> tuple[list[str], list[str]]:
+    """Map a golden row's stable ``golden_chunk_refs`` to the CURRENT chunk_ids.
+
+    Returns ``(ids, problems)``.  A ref that matches no chunk, or more than one,
+    is reported as a problem (never guessed), and ``ids`` is then incomplete.
+    """
+    by_ref: dict[str, list[str]] = {}
+    for c in chunk_rows:
+        by_ref.setdefault(chunk_ref(c), []).append(c["chunk_id"])
+    ids: list[str] = []
+    problems: list[str] = []
+    for ref in row.get("golden_chunk_refs", []):
+        hits = by_ref.get(ref, [])
+        if len(hits) == 1:
+            ids.append(hits[0])
+        else:
+            problems.append(f'{row.get("id", "?")}: ref {ref!r} matches {len(hits)} chunks (need exactly 1)')
+    return ids, problems
+
+
+def find_golden_problems(golden: list[dict], chunk_rows: list[dict], check_ids: bool = True) -> list[str]:
+    """Check golden ground truth against the repo's real chunks; return problems.
+
+    Why: ground truth is only meaningful if it points at real chunks.  Checked per row:
+
+    * every ``golden_chunk_refs`` entry resolves to exactly one chunk;
+    * (``check_ids=True``) every ``golden_chunk_ids`` entry exists, is parallel to the
+      refs and still names the same chunk.  chunk_ids are UUIDs regenerated on every
+      chunking run, so they go stale after a re-chunk (this really happened: the
+      older ``test_phase3`` re-chunks the real itsdangerous data) — callers that only
+      care about the stable truth pass ``check_ids=False``; the evaluator itself
+      resolves IDs from refs at run time;
+    * every ``golden_functions`` entry is the qualified name of at least one chunk.
+
+    Args:
+        golden:     rows of golden.jsonl for ONE repository.
+        chunk_rows: parsed lines of that repository's chunks.jsonl.
+        check_ids:  also require the stored ``golden_chunk_ids`` snapshot to be current.
+    """
+    by_id = {c["chunk_id"]: c for c in chunk_rows}
+    names = {c.get("qualified_name") for c in chunk_rows}
+    problems: list[str] = []
+    for row in golden:
+        qid = row.get("id", "?")
+        ids, refs = row.get("golden_chunk_ids", []), row.get("golden_chunk_refs")
+        if refs is not None:
+            problems.extend(resolve_golden_chunk_ids(row, chunk_rows)[1])
+        if check_ids:
+            for cid in ids:
+                if cid not in by_id:
+                    problems.append(f"{qid}: golden_chunk_id {cid} not found in chunks")
+            if refs is not None:
+                if len(refs) != len(ids):
+                    problems.append(f"{qid}: golden_chunk_refs ({len(refs)}) not parallel to golden_chunk_ids ({len(ids)})")
+                else:
+                    for cid, ref in zip(ids, refs):
+                        if cid in by_id and chunk_ref(by_id[cid]) != ref:
+                            problems.append(f"{qid}: chunk {cid} is now {chunk_ref(by_id[cid])!r}, golden says {ref!r}")
+        for fn in row.get("golden_functions", []):
+            if fn not in names:
+                problems.append(f"{qid}: golden function {fn!r} is not a chunk qualified_name")
+    return problems
 
 
 # ---------------------------------------------------------------------------

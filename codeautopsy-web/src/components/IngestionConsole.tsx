@@ -8,6 +8,15 @@ interface IngestionConsoleProps {
   onCancel?: () => void;
 }
 
+/**
+ * IngestionConsole — runs the whole analysis pipeline for one repo URL and narrates it.
+ *
+ * Sequence (each step is a backend background job that is polled by `useJobPoller`):
+ * ingest → parse → chunk/embed → diagram + story in parallel. `progress` (0–100) is cumulative
+ * across phases (the poller maps each phase into its own range: ingest 0–30, parse 30–55,
+ * chunk 55–80, diagram/story 80–100). `logs` is the terminal-style output; on failure the error is
+ * shown instead of reporting success. `onComplete(repoKey)` hands the finished repo to the Workspace.
+ */
 export default function IngestionConsole({ repoUrl, onComplete, onCancel }: IngestionConsoleProps) {
   const [logs, setLogs] = useState<string[]>([]);
   const [progress, setProgress] = useState(0);
@@ -72,7 +81,7 @@ export default function IngestionConsole({ repoUrl, onComplete, onCancel }: Inge
         setProgress(80);
  
         // 4. Diagram & Narrative Story generation in parallel
-        addLog(`🎨 Phase 6 & 7: Generating interactive diagram & architectural story...`);
+        addLog(`🎨 Generating the diagram and the evidence-backed story...`);
         setPhase('Compiling visualization assets...');
         const [diagramJob, storyJob] = await Promise.all([
           apiClient.generateDiagram(repoKey),
@@ -86,12 +95,17 @@ export default function IngestionConsole({ repoUrl, onComplete, onCancel }: Inge
             (step) => { addLog(`[DIAGRAM] ${step}`); setPhase(step); },
             setProgress
           ),
+          // The story needs the language model. If it does not answer, the backend saves a facts-only page and marks the
+          // job failed; that must not hide the analysis, so the failure is logged and the pipeline continues.
           pollJobStatus(
             storyJob.job_id,
             'story',
             (step) => { addLog(`[STORY] ${step}`); setPhase(step); },
             setProgress
-          )
+          ).catch((e: unknown) => {
+            addLog(`⚠️ [STORY] ${e instanceof Error ? e.message : 'story generation failed'} — the Story page shows the facts-only version.`);
+            return repoKey;
+          })
         ]);
         
         addLog(`🎉 Pipeline completed perfectly! Loading Workspace panel...`);

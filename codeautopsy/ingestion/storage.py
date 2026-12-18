@@ -155,6 +155,7 @@ def list_fetched_repos(data_dir: Optional[Path] = None) -> list[dict[str, Any]]:
                 "primary_language":    lang.get("primary_language", "Unknown"),
                 "repo_folder":         str(entry),
                 "is_complete":         _is_manifest_complete(data),
+                "commit_sha":          (data.get("snapshot") or {}).get("commit_sha"),
             })
         except (json.JSONDecodeError, KeyError, OSError) as exc:
             logger.warning("Could not read manifest in %r: %s", str(entry), exc)
@@ -349,6 +350,7 @@ def _build_manifest(result: FetchResult) -> dict[str, Any]:
             "is_archived":    meta.get("is_archived", False),
             "size_kb":        meta.get("size_kb", 0),
         },
+        "snapshot": result.snapshot.model_dump() if result.snapshot else None,
         "ingestion_stats": {
             "total_files_in_repo":   result.total_files_in_repo,
             "total_files_fetched":   result.total_files_fetched,

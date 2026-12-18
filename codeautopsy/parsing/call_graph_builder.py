@@ -1,47 +1,58 @@
 """
-parsing/call_graph_builder.py — Function-Level Call Graph
+parsing/call_graph_builder.py — function-level call graph with evidence-based resolution.
 
-Takes all ParsedFile objects and builds a complete function call graph:
-which functions call which other functions across the entire repository.
+Phase 1B rewrite.  For every function, every call site is resolved by
+``parsing.symbol_resolver.Resolver`` (imports, scopes, classes — see that module for the
+rules) and recorded as one :class:`~parsing.CallEdge` per distinct call expression
+(``caller`` + ``chain``, e.g. ``self.store.save``) with a status:
 
-Resolves callee names using a multi-step lookup:
-  1. Same-file functions first
-  2. Imported names from this file's imports
-  3. Global name index across all files
-  4. Mark unresolved with is_resolved=False
+* ``resolved``   — one target; ``basis`` says whether that is an established language
+                   fact or an inference, ``evidence`` names the rule;
+* ``ambiguous``  — several candidates, none chosen (they are listed);
+* ``unresolved`` — no target; ``reason`` says why.
+
+Python builtins are skipped (not edges) and counted in ``CallGraph.builtin_calls_skipped``.
+
+Identity.  Nodes are *symbols* (``<file>::<scope>.<name>``, see ``parsing/symbols.py``), so
+two functions with the same name in different files are never merged.  The legacy
+fields (``nodes`` / ``adjacency`` / ``reverse_adjacency`` / ``caller_qualified`` /
+``callee_resolved``) are still written in qualified-name space for existing consumers;
+that view is lossy by construction (same qualified name in two files = one node).
+
+The previous (Phase 0/1A) algorithm lives, unchanged, in ``parsing/legacy_call_graph.py``
+and is used only to reproduce the baseline measurements.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Optional
+from typing import Iterable
 
-from parsing import CallEdge, CallGraph, DependencyMap, ParsedFile
+from parsing import CallEdge, CallGraph, DependencyMap, ParsedCallSite, ParsedFile, ParsedFunction
+from parsing.symbol_resolver import AMBIGUOUS, BUILTIN, RESOLVED, Resolver
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-# Built-in names to skip (never add to graph edges)
-_PYTHON_BUILTINS = frozenset({
-    "print", "len", "range", "str", "int", "float", "bool", "list",
-    "dict", "set", "tuple", "type", "isinstance", "issubclass", "hasattr",
-    "getattr", "setattr", "delattr", "sorted", "reversed", "enumerate",
-    "zip", "map", "filter", "any", "all", "sum", "min", "max", "abs",
-    "round", "open", "input", "super", "property", "staticmethod",
-    "classmethod", "repr", "hash", "id", "callable", "iter", "next",
-    "vars", "dir", "help", "exec", "eval", "compile", "chr", "ord",
-    "hex", "oct", "bin", "format", "object", "Exception", "ValueError",
-    "TypeError", "KeyError", "IndexError", "RuntimeError", "NotImplementedError",
-    "StopIteration", "GeneratorExit", "SystemExit", "KeyboardInterrupt",
-})
-_JS_BUILTINS = frozenset({
-    "console", "setTimeout", "setInterval", "clearTimeout", "clearInterval",
-    "fetch", "Promise", "JSON", "Math", "Date", "Array", "Object", "String",
-    "Number", "Boolean", "Error", "Symbol", "Map", "Set", "WeakMap",
-    "WeakSet", "Proxy", "Reflect", "parseInt", "parseFloat", "isNaN",
-    "isFinite", "encodeURIComponent", "decodeURIComponent",
-})
-_ALL_BUILTINS = _PYTHON_BUILTINS | _JS_BUILTINS
+
+def _sites_of(fn: ParsedFunction) -> list[ParsedCallSite]:
+    """The function's call sites; for parsers that only give bare names, synthesise them.
+
+    Synthesised sites carry the function's start line (``line_exact=False``) because
+    that is all such a parser knows — the old behaviour, now explicit instead of silent.
+    """
+    if fn.has_call_sites or fn.call_sites:
+        return fn.call_sites
+    return [ParsedCallSite(name=c, line=fn.start_line, chain=c, kind="direct", line_exact=False) for c in fn.calls]
+
+
+def _group_key(site: ParsedCallSite) -> str:
+    """Call expressions that are the same call: ``self.x.save()`` twice is one edge, ``a.save()`` is another."""
+    if site.chain:
+        return site.chain
+    if site.name:
+        return f"{site.receiver}.{site.name}"
+    return f"<dynamic>@{site.line}:{site.column}"
 
 
 def build_call_graph(
@@ -49,76 +60,91 @@ def build_call_graph(
     dependency_map: DependencyMap,
     repo_owner: str = "",
     repo_name: str = "",
+    package_dirs: Iterable[str] = (),
 ) -> CallGraph:
     """
     Build the complete function-level call graph for a repository.
 
     Args:
         parsed_files:   All ParsedFile objects.
-        dependency_map: Already-built DependencyMap for import resolution.
+        dependency_map: Accepted for API compatibility with Phase 0/1A.  Import
+                        resolution now uses each file's ``ParsedImport`` records and a
+                        module index directly (``symbol_resolver.ModuleIndex``).
         repo_owner:     Repository owner for metadata.
         repo_name:      Repository name for metadata.
+        package_dirs:   Python packages whose ``__init__.py`` is not among ``parsed_files`` (see ``package_dirs_of``).
 
     Returns:
-        A fully populated :class:`~parsing.CallGraph`.
+        A :class:`~parsing.CallGraph` (``schema_version`` 2).  Deterministic: same input,
+        same output (files are processed in sorted path order).
     """
-    # Build name → qualified_name → file_path lookup
-    name_index: dict[str, list[tuple[str, str]]] = defaultdict(list)
-    for pf in parsed_files:
-        for fn in pf.functions:
-            name_index[fn.name].append((fn.qualified_name, pf.file_path))
-            name_index[fn.qualified_name].append((fn.qualified_name, pf.file_path))
+    ordered = sorted(parsed_files, key=lambda pf: pf.file_path)
+    resolver = Resolver(ordered, package_dirs)
+    index = resolver.index
 
-    edges: list[CallEdge]             = []
-    adjacency: dict[str, list[str]]   = defaultdict(list)
+    edges: list[CallEdge] = []
+    adjacency: dict[str, list[str]] = defaultdict(list)
     reverse_adj: dict[str, list[str]] = defaultdict(list)
-    all_nodes: set[str]               = set()
+    sym_adj: dict[str, list[str]] = defaultdict(list)
+    calls_extracted = 0
+    builtin_skipped = 0
 
-    for pf in parsed_files:
-        # Build per-file import aliases: local name → qualified_name
-        local_imports = _build_local_import_map(pf, dependency_map, name_index)
-
+    for pf in ordered:
         for fn in pf.functions:
-            all_nodes.add(fn.qualified_name)
-
-            for callee_name in fn.calls:
-                if callee_name in _ALL_BUILTINS:
+            caller = index.symbol_for(fn)
+            groups: dict[str, list[ParsedCallSite]] = {}
+            for site in _sites_of(fn):
+                groups.setdefault(_group_key(site), []).append(site)
+            for sites in groups.values():
+                calls_extracted += 1
+                first = sites[0]
+                res = resolver.resolve(pf, fn, first)
+                if res.status == BUILTIN:
+                    builtin_skipped += 1
                     continue
-
-                resolved, is_res = _resolve_callee(
-                    callee_name,
-                    fn.qualified_name,
-                    pf.file_path,
-                    pf,
-                    local_imports,
-                    name_index,
-                )
-
-                edge = CallEdge(
+                target = res.target if res.status == RESOLVED else None
+                edges.append(CallEdge(
                     caller_file=pf.file_path,
                     caller_function=fn.name,
                     caller_qualified=fn.qualified_name,
-                    callee_name=callee_name,
-                    callee_resolved=resolved,
-                    call_line=fn.start_line,  # approximation
-                    is_resolved=is_res,
-                )
-                edges.append(edge)
+                    callee_name=first.name,
+                    callee_resolved=target.qualified_name if target else None,
+                    call_line=first.line,
+                    is_resolved=res.status == RESOLVED,
+                    caller_symbol=caller.symbol_id,
+                    callee_symbol=target.symbol_id if target else None,
+                    callee_chain=first.chain,
+                    receiver=first.receiver,
+                    status=res.status,
+                    reason=res.reason,
+                    basis=res.basis,
+                    evidence=res.evidence,
+                    candidates=list(res.candidates) if res.status == AMBIGUOUS else [],
+                    sites=len(sites),
+                    line_exact=first.line_exact,
+                    context=first.context,
+                ))
+                if target is not None:
+                    if target.qualified_name not in adjacency[fn.qualified_name]:
+                        adjacency[fn.qualified_name].append(target.qualified_name)
+                    if fn.qualified_name not in reverse_adj[target.qualified_name]:
+                        reverse_adj[target.qualified_name].append(fn.qualified_name)
+                    if target.symbol_id not in sym_adj[caller.symbol_id]:
+                        sym_adj[caller.symbol_id].append(target.symbol_id)
 
-                if resolved and is_res:
-                    all_nodes.add(resolved)
-                    if resolved not in adjacency[fn.qualified_name]:
-                        adjacency[fn.qualified_name].append(resolved)
-                    if fn.qualified_name not in reverse_adj[resolved]:
-                        reverse_adj[resolved].append(fn.qualified_name)
-
+    symbols = index.all_symbols()
     return CallGraph(
         repo_owner=repo_owner,
         repo_name=repo_name,
         edges=edges,
-        nodes=sorted(all_nodes),
+        nodes=sorted({s.qualified_name for s in symbols}),
         adjacency=dict(adjacency),
         reverse_adjacency=dict(reverse_adj),
+        schema_version=2,
+        symbols=[s.to_dict() for s in symbols],
+        symbol_adjacency=dict(sym_adj),
+        calls_extracted=calls_extracted,
+        builtin_calls_skipped=builtin_skipped,
     )
 
 
@@ -184,75 +210,3 @@ def get_call_depth(call_graph: CallGraph, start_function: str) -> dict[str, int]
                 queue.append(callee)
 
     return visited
-
-
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
-
-def _build_local_import_map(
-    pf: ParsedFile,
-    dep_map: DependencyMap,
-    name_index: dict[str, list[tuple[str, str]]],
-) -> dict[str, str]:
-    """
-    Build a mapping from locally-imported names to their qualified names.
-
-    For example, if a file does ``from services.user import UserService``,
-    then ``{"UserService": "UserService"}`` is added so callee resolution
-    can find it.
-    """
-    local_map: dict[str, str] = {}
-    for imp in pf.imports:
-        if not imp.is_local:
-            continue
-        for item in imp.imported_items:
-            if item == "*":
-                continue
-            # Check if this item matches a known function
-            matches = name_index.get(item, [])
-            if len(matches) == 1:
-                local_map[item] = matches[0][0]
-    return local_map
-
-
-def _resolve_callee(
-    callee_name: str,
-    caller_qualified: str,
-    file_path: str,
-    pf: ParsedFile,
-    local_imports: dict[str, str],
-    name_index: dict[str, list[tuple[str, str]]],
-) -> tuple[Optional[str], bool]:
-    """
-    Attempt to resolve a callee name to its qualified name.
-
-    Returns:
-        ``(resolved_qualified_name, is_resolved)``
-    """
-    # 1. Check local imports first
-    if callee_name in local_imports:
-        return (local_imports[callee_name], True)
-
-    # 2. Same-file functions
-    same_file = [
-        (qn, fp) for qn, fp in name_index.get(callee_name, [])
-        if fp == file_path
-    ]
-    if same_file:
-        return (same_file[0][0], True)
-
-    # 3. Global name index — unambiguous match
-    global_matches = name_index.get(callee_name, [])
-    if len(global_matches) == 1:
-        return (global_matches[0][0], True)
-
-    # 4. Method call — "obj.method" — try to resolve "method" part
-    if "." in callee_name:
-        method = callee_name.split(".")[-1]
-        method_matches = name_index.get(method, [])
-        if len(method_matches) == 1:
-            return (method_matches[0][0], True)
-
-    # Unresolvable
-    return (None, False)

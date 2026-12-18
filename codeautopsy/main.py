@@ -299,6 +299,8 @@ def _cmd_parse(args) -> None:
         _fatal(f"Unexpected error: {type(exc).__name__}: {exc}")
 
     _print_parse_summary(manifest, repo_folder)
+    if manifest.blueprint_summary.get("status") == "failed":
+        _fatal(f"Files were parsed, but the RepoBlueprint could not be built: {manifest.blueprint_summary.get('error')}")
 
 
 # ---------------------------------------------------------------------------
@@ -641,6 +643,9 @@ def _print_parse_summary(manifest, repo_folder: Path) -> None:
     print(row("Call Edges", f"{manifest.total_call_edges:,} mapped"))
     print(row("Patterns",   patterns))
     print(row("Entry Point", ep))
+    bp = manifest.blueprint_summary
+    print(row("Blueprint",  f"{bp.get('status', 'unknown')}" + (f", {bp['components']} components" if "components" in bp else "")))
+    print(row("Commit",     (bp.get("commit_sha") or "not pinned (re-ingest with --force)")[:36]))
     print(row("Time",       f"{manifest.parse_duration_seconds:.1f} seconds"))
     print(row("Saved to",   f"{saved_to}/parsed/"))
     print("╚" + "═" * width + "╝")

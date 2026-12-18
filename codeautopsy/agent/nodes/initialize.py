@@ -32,6 +32,7 @@ def initialize(state: dict) -> dict:
     
     # Build repo folder path
     import sys
+    from agent.tools.graph_lookup import get_all_functions
     sys.path.insert(0, str(Path(__file__).parent.parent.parent))
     from config import DATA_DIR
     
@@ -83,7 +84,8 @@ def initialize(state: dict) -> dict:
         reverse_adjacency = call_graph_data.get("reverse_adjacency", {})
         nodes_by_called_count = []
         
-        for qualified_name in call_graph_data.get("nodes", {}).keys():
+        # "nodes" is a list of names in the real call_graph.json (a dict in old fixtures).
+        for qualified_name in get_all_functions(call_graph_data):
             called_by_count = len(reverse_adjacency.get(qualified_name, []))
             nodes_by_called_count.append((qualified_name, called_by_count))
         

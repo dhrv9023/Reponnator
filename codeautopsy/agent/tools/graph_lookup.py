@@ -1,13 +1,24 @@
 """
-agent/tools/graph_lookup.py — Call Graph Lookup Tool
+agent/tools/graph_lookup.py — call-graph lookup helpers for the traversal agent.
 
-Queries Phase 2 call graph data for function relationships.
+Works on the *parsed JSON dict* of ``call_graph.json`` (not a NetworkX graph).
+Format notes (see graph/call_graph_schema.py for the full contract):
+``nodes`` is a LIST of qualified names, ``adjacency`` / ``reverse_adjacency`` map a
+function to resolved callees / callers.  Earlier versions assumed ``nodes`` was a
+dict and crashed on real data.
+
+Naming: the package ``agent.tools`` deliberately does not export a function called
+``graph_lookup`` — that shadowed this module.  Use ``lookup_relationships`` (alias
+``graph_lookup`` below, for existing ``from agent.tools.graph_lookup import
+graph_lookup`` imports).
 """
 
 from typing import Literal
 
+from graph.call_graph_schema import normalize_call_graph
 
-def graph_lookup(
+
+def lookup_relationships(
     qualified_name: str,
     call_graph_data: dict,
     lookup_type: Literal["calls", "called_by", "both"] = "both"
@@ -50,56 +61,60 @@ def graph_lookup(
 
 def get_node_from_call_graph(qualified_name: str, call_graph_data: dict) -> dict:
     """
-    Get node data from call graph.
-    
+    Return the node record for ``qualified_name``, or ``{}`` if it is unknown.
+
+    ``call_graph.json`` stores ``nodes`` as a *list of names* (no per-node
+    metadata), so for the real format this returns ``{"qualified_name": name}``
+    when the function exists.  A dict-shaped ``nodes`` (legacy / hand-made
+    fixtures) is returned as stored.  Callers (``agent/nodes/fetch_node.py``)
+    use the result only as a fallback for file/language metadata, so an
+    almost-empty dict is a valid answer.
+
     Args:
-        qualified_name: Function qualified name
-        call_graph_data: Full call_graph.json
-    
-    Returns:
-        Node dict or empty dict if not found
+        qualified_name: Function qualified name.
+        call_graph_data: Parsed call_graph.json.
     """
-    nodes = call_graph_data.get("nodes", {})
-    return nodes.get(qualified_name, {})
+    nodes = call_graph_data.get("nodes", [])
+    if isinstance(nodes, dict):
+        return nodes.get(qualified_name, {})
+    if qualified_name in nodes:
+        return {"qualified_name": qualified_name}
+    return {}
 
 
 def get_all_functions(call_graph_data: dict) -> list[str]:
     """
-    Get all function qualified names from call graph.
-    
-    Args:
-        call_graph_data: Full call_graph.json
-    
-    Returns:
-        List of qualified names
+    Return every function qualified name in the call graph.
+
+    Works for both ``nodes`` shapes (list of names, or dict keyed by name).
     """
-    nodes = call_graph_data.get("nodes", {})
-    return list(nodes.keys())
+    return list(normalize_call_graph(call_graph_data).nodes)
 
 
 def get_hub_nodes(call_graph_data: dict, threshold: int = 5) -> list[tuple[str, int]]:
     """
-    Get hub nodes (functions called by many others).
-    
+    Return hub functions: those with at least ``threshold`` distinct callers.
+
+    In-degree is computed from *resolved* edges only (an unresolved call has no
+    target node to credit), so the numbers are a lower bound on true popularity.
+
     Args:
-        call_graph_data: Full call_graph.json
-        threshold: Minimum called_by_count to be considered a hub
-    
+        call_graph_data: Parsed call_graph.json.
+        threshold: Minimum number of callers to count as a hub.
+
     Returns:
-        List of (qualified_name, called_by_count) tuples, sorted by count descending
+        ``(qualified_name, caller_count)`` tuples, most-called first.
     """
-    nodes = call_graph_data.get("nodes", {})
-    reverse_adjacency = call_graph_data.get("reverse_adjacency", {})
-    
-    hubs = []
-    for qualified_name in nodes.keys():
-        called_by_count = len(reverse_adjacency.get(qualified_name, []))
-        if called_by_count >= threshold:
-            hubs.append((qualified_name, called_by_count))
-    
-    # Sort by count descending
-    hubs.sort(key=lambda x: x[1], reverse=True)
+    reverse = normalize_call_graph(call_graph_data).reverse_adjacency
+    hubs = [(name, len(callers)) for name, callers in reverse.items() if len(callers) >= threshold]
+    hubs.sort(key=lambda x: (-x[1], x[0]))
     return hubs
+
+
+# Backwards-compatible name used by agent nodes (`from agent.tools.graph_lookup
+# import graph_lookup`).  The package __init__ deliberately does NOT re-export it
+# under this name any more, because that shadowed this submodule.
+graph_lookup = lookup_relationships
 
 
 # Test function

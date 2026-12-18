@@ -119,30 +119,8 @@ class DiagramResponse(BaseModel):
     metadata: List[NodeMetadata]
 
 
-class KeyModule(BaseModel):
-    """Key module in architectural story."""
-    module_id: str
-    role_title: str
-    explanation: str
-
-
-class StoryResponse(BaseModel):
-    """Phase 7 architectural story output."""
-    project_summary: str = ""
-    tech_stack: List[str] = Field(default_factory=list, description="Detected libraries/frameworks from source code")
-    primary_commitment: str
-    origin_story: str
-    how_it_flows: str
-    key_modules: List[KeyModule]
-    design_tensions: str
-    founding_metaphor: str
-    verdict: str
-    # Metadata
-    model_used: str
-    generation_duration_seconds: float
-    tokens_used: int
-    purpose_confidence: str = Field("", description="high | medium | low; empty for older stories")
-    purpose_evidence: str = ""
+# The Phase 7 StoryResponse (origin story, founding metaphor, free narrative) was removed in Phase 5.
+# GET /api/story/{repo_key} now returns story.schema.StoryEnvelope: claims, each tied to facts and evidence.
 
 
 class HealthResponse(BaseModel):

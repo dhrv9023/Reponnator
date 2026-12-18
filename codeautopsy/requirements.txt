@@ -28,6 +28,7 @@ truststore>=0.9.1           # verify HTTPS against the OS store (antivirus / pro
 # this version from PyPI.
 tree-sitter==0.21.3
 tree-sitter-languages==1.10.2
+PyYAML>=6.0                  # Phase 2 evidence extractors read Compose/Actions/K8s files (was already installed via uvicorn/langchain)
 
 # Testing
 pytest==8.3.5

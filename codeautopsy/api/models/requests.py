@@ -101,7 +101,7 @@ class DiagramRequest(BaseModel):
 
 
 class StoryRequest(BaseModel):
-    """Request to generate an architectural story (Phase 7)."""
+    """Request to generate the evidence-backed story (Phase 5; replaces the Phase 7 narrative)."""
     repo_key: str = Field(..., description="Repository key (owner__repo)")
     force: bool = Field(default=False, description="Force re-generate if already cached")
     

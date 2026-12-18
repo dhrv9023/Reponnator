@@ -5,7 +5,9 @@ Central source of truth for all constants, paths, and tuning parameters.
 No magic strings or numbers anywhere else in the codebase.
 """
 
+import os
 from pathlib import Path
+from typing import Optional
 
 # ---------------------------------------------------------------------------
 # Project versioning
@@ -92,6 +94,35 @@ def is_doc_or_manifest_file(path: str) -> bool:
     if len(p.parts) - 1 > MAX_DOC_DEPTH:
         return False
     return p.name.lower() in DOC_AND_MANIFEST_FILES
+
+
+# ---------------------------------------------------------------------------
+# Infrastructure configuration (Phase 2) — fetched for parsing/extractors only.
+# Deliberately an allow-list of well-known names/locations, not "every .yml":
+# arbitrary YAML is mostly test data and locale files.  These files are never
+# counted as a programming language and never reach a code parser.
+# ---------------------------------------------------------------------------
+_K8S_DIRECTORIES: frozenset[str] = frozenset({
+    "k8s", "kubernetes", "kube", "manifests", "deploy", "deployment", "deployments", "infra", "infrastructure",
+})
+
+
+def get_infra_file_label(path: str) -> Optional[str]:
+    """Label ("Dockerfile", "YAML", "Text") for an infrastructure/requirements file worth fetching, else None."""
+    p = Path(path.replace("\\", "/"))
+    name, parents = p.name.lower(), [x.lower() for x in p.parts[:-1]]
+    if name in ("dockerfile", "containerfile") or name.startswith("dockerfile.") or name.endswith(".dockerfile"):
+        return "Dockerfile"
+    if name.endswith((".yml", ".yaml")):
+        compose = name.split(".")[0] in ("docker-compose", "compose") or name.startswith("docker-compose")
+        workflow = parents[-2:] == [".github", "workflows"]
+        if compose or workflow or name == ".gitlab-ci.yml" or _K8S_DIRECTORIES.intersection(parents):
+            return "YAML"
+    # A plain requirements.txt is covered by DOC_AND_MANIFEST_FILES (root / one level deep); deeper ones are left out
+    # because the story context picks manifests by that exact name.
+    if name.endswith(".txt") and name != "requirements.txt" and (name.startswith("requirements") or parents[-1:] == ["requirements"]):
+        return "Text"
+    return None
 
 # ---------------------------------------------------------------------------
 # Directory names that are always ignored (matched against any path component)
@@ -221,7 +252,13 @@ RATE_LIMIT_BUFFER: int = 10  # pause if fewer than this many requests remain
 # Filesystem paths  (relative to the codeautopsy/ package root)
 # ---------------------------------------------------------------------------
 _PACKAGE_ROOT: Path = Path(__file__).parent.resolve()
-DATA_DIR: Path = _PACKAGE_ROOT / "data" / "repos"
+#: The user's own data. Code must not use it directly: use DATA_ROOT, which tests and tools redirect.
+REAL_DATA_ROOT: Path = _PACKAGE_ROOT / "data"
+#: Every writable path below derives from this. CODEAUTOPSY_DATA_ROOT moves all of them at once
+#: (the test suite sets it to a temporary folder before anything imports this module).
+DATA_ROOT: Path = Path(os.environ.get("CODEAUTOPSY_DATA_ROOT") or REAL_DATA_ROOT).resolve()
+DATA_DIR: Path = DATA_ROOT / "repos"
+JOBS_DB_PATH: Path = DATA_ROOT / "jobs.db"
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -432,7 +469,7 @@ MAX_CONTENT_PREVIEW_CHARS: int = 200  # length of content_preview field
 # ---------------------------------------------------------------------------
 # ChromaDB
 # ---------------------------------------------------------------------------
-CHROMA_DB_PATH: str           = str(_PACKAGE_ROOT / "data" / "chroma_db")
+CHROMA_DB_PATH: str           = str(DATA_ROOT / "chroma_db")
 CHROMA_COLLECTION_PREFIX: str = "codeautopsy"
 # Full collection name format: codeautopsy__{owner}__{repo}
 
@@ -466,7 +503,7 @@ PHASE3_REGISTRY_FILENAME: str = "chunk_registry.db"
 EMBEDDING_CACHE_ENABLED: bool = True
 
 # SQLite file for the shared embedding cache (one file, shared across all repos).
-EMBEDDING_CACHE_PATH: str = str(_PACKAGE_ROOT / "data" / "embedding_cache.db")
+EMBEDDING_CACHE_PATH: str = str(DATA_ROOT / "embedding_cache.db")
 
 # Maximum number of cached embeddings before LRU eviction triggers.
 # 50,000 entries × ~1.5KB each = ~75MB of SQLite data.

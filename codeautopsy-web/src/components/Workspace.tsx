@@ -9,6 +9,15 @@ interface WorkspaceProps {
   isDark?: boolean;
 }
 
+/**
+ * Workspace — the analysis screen for one repository (diagram + details + Q&A panel).
+ *
+ * Props: `repoKey` ("owner__repo"), `isDark`. On mount / repo change it loads repo metadata
+ * (`apiClient.getRepoDetail`) and the diagram (`apiClient.getDiagramDetail`), then parses the returned
+ * Mermaid text line by line into `nodes` and `links` for `DiagramCanvas`. `loading` drives the skeletons;
+ * failures fall back to the EmptyState. Note: the diagram it shows is the backend's older *file-level* graph, built from raw
+ * name-matched calls. The evidence-checked views are in `src/architecture/` (Phase 4); the link above the legend leads there.
+ */
 export default function Workspace({ repoKey = "karpathy__nanogpt", isDark = true }: WorkspaceProps) {
   const [repoDetails, setRepoDetails] = useState<RepoDetailResponse | null>(null);
   const [nodes, setNodes] = useState<CustomNode[]>([]);
@@ -249,6 +258,11 @@ export default function Workspace({ repoKey = "karpathy__nanogpt", isDark = true
         >
           <h2 style={{ fontSize: '21px', fontWeight: 600, marginBottom: '18px', letterSpacing: '-0.025em' }}>🎨 Diagram Tools</h2>
           
+          <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)', marginBottom: '18px' }}>
+            This file graph links some calls by name only. For checked components, flows and deployment, open the{' '}
+            <a href={`?view=architecture&repo=${encodeURIComponent(repoKey)}`} style={{ color: 'var(--accent-color)' }}>architecture views</a>.
+          </p>
+
           {/* Color Legend */}
           <div style={{ marginBottom: '24px' }}>
             <h4 style={{ fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-secondary)', marginBottom: '12px', letterSpacing: '0.05em' }}>Node Types</h4>

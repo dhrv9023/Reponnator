@@ -1,12 +1,24 @@
 """
-graph/knowledge_graph.py — In-Memory Knowledge Graph for CodeAutopsy
+graph/__init__.py — ``KnowledgeGraph``: in-memory call graph used by RAG retrieval.
 
-Loads the call graph produced by Phase 2 (call_graph.json) into a NetworkX
-DiGraph so that graph traversal (BFS/DFS neighbor lookup, path finding, etc.)
-runs in micro-seconds from RAM instead of doing repeated ChromaDB look-ups.
+Loads ``parsed/call_graph.json`` (written by ``parsing/call_graph_builder.py``) into a
+NetworkX ``DiGraph`` so neighbour lookups are an in-memory BFS instead of repeated
+ChromaDB round-trips.  Neighbour lookup is an adjacency problem; the vector store is
+built for similarity search, which is why the graph lives here.
+
+What the graph is — and is not
+    * Nodes: functions (qualified names).  Edges: *resolved* static call relations.
+    * Static name-based analysis, NOT an execution graph; unresolved calls are not
+      edges (they are counted in ``unresolved_edge_count``).
+    * The file layout is understood in exactly one place:
+      ``graph/call_graph_schema.normalize_call_graph``.  Do not parse call_graph.json
+      keys here — that drift is what once produced empty graphs.
+
+Used by: ``rag/retriever.py`` (graph expansion).  See the Engineering Academy,
+"Phase 0", for the full walkthrough.
 
 Usage:
-    from graph.knowledge_graph import KnowledgeGraph
+    from graph import KnowledgeGraph
     kg = KnowledgeGraph("pallets__itsdangerous")
     neighbors = kg.get_neighbors("Signer.sign", depth=2)
 """
@@ -15,6 +27,8 @@ import json
 import logging
 from pathlib import Path
 from typing import Optional
+
+from graph.call_graph_schema import normalize_call_graph
 
 logger = logging.getLogger(__name__)
 
@@ -33,14 +47,18 @@ class KnowledgeGraph:
     """
     In-memory directed call graph for a single repository.
 
-    Built once from Phase 2's call_graph.json; all traversal queries
-    are pure in-memory (O(V+E)) and return results in < 1 ms for typical
-    repos.
+    Built once from Phase 2's call_graph.json; traversal queries are pure
+    in-memory BFS (O(V+E)).  (Speed claims such as "<1 ms" are unmeasured.)
 
     Attributes:
         repo_key: "owner__repo" string
-        node_count: number of functions/classes in the graph
-        edge_count: number of call/import edges
+        node_count: number of functions in the graph
+        edge_count: number of *resolved* call edges
+        unresolved_edge_count: call sites the parser could not resolve
+            (not represented as edges; useful to judge how complete the graph is)
+
+    Degrades gracefully: a missing call_graph.json gives an empty graph, and a
+    missing networkx falls back to dict-based traversal with identical results.
     """
 
     def __init__(self, repo_key: str, data_dir: str = "data/repos"):
@@ -55,6 +73,7 @@ class KnowledgeGraph:
         self._data_dir = Path(data_dir)
         self._adj: dict[str, dict] = {}       # fallback if networkx absent
         self._nodes: dict[str, dict] = {}     # node metadata
+        self.unresolved_edge_count = 0        # call sites the parser could not resolve
 
         if _NX_AVAILABLE:
             self.G: Optional["nx.DiGraph"] = nx.DiGraph()
@@ -84,33 +103,23 @@ class KnowledgeGraph:
         with open(call_graph_path, "r", encoding="utf-8") as f:
             data = json.load(f)
 
-        # Add nodes
-        functions = data.get("functions", [])
-        for fn in functions:
-            name = fn.get("qualified_name") or fn.get("name", "")
-            if not name:
-                continue
-            self._nodes[name] = fn
+        # The reader-side schema lives in graph/call_graph_schema.py so every
+        # consumer agrees with what parsing/call_graph_builder.py writes.
+        graph = normalize_call_graph(data)
+        self.unresolved_edge_count = graph.unresolved_edges
+
+        for name in graph.nodes:
+            meta = graph.node_meta.get(name, {})
+            self._nodes[name] = meta
             if self.G is not None:
-                self.G.add_node(name, **fn)
+                self.G.add_node(name, **meta)
             else:
                 self._adj.setdefault(name, {"out": [], "in": []})
 
-        # Add edges
-        edges = data.get("edges", [])
-        for edge in edges:
-            caller = edge.get("caller", "")
-            callee = edge.get("callee", "")
-            if not caller or not callee:
-                continue
+        for caller, callee, attrs in graph.edges:
             if self.G is not None:
-                self.G.add_edge(caller, callee, **{
-                    k: v for k, v in edge.items()
-                    if k not in ("caller", "callee")
-                })
+                self.G.add_edge(caller, callee, **attrs)
             else:
-                self._adj.setdefault(caller, {"out": [], "in": []})
-                self._adj.setdefault(callee, {"out": [], "in": []})
                 self._adj[caller]["out"].append(callee)
                 self._adj[callee]["in"].append(caller)
 

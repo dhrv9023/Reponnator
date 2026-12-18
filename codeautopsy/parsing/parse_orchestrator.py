@@ -18,15 +18,24 @@ from pathlib import Path
 from typing import Optional
 
 import config
-from parsing import ParsedFile, ParseManifest, save_json, load_json
+from blueprint import BLUEPRINT_PATH, blueprint_status, build_and_save, is_current
+from blueprint.errors import BlueprintError
+from parsing import PARSER_SCHEMA_VERSION, ParsedFile, ParseManifest, save_json, load_json
 from parsing.call_graph_builder import build_call_graph
 from parsing.dependency_builder import build_dependency_map
-from parsing.entry_point_finder import find_entry_points
+from parsing.extractors.engine import extract_evidence
+from parsing.extractors.models import EVIDENCE_SCHEMA_VERSION
+from parsing.entry_point_finder import find_entry_points, parse_project_scripts
 from parsing.parser_registry import get_parser_for_language
 from parsing.pattern_detector import detect_patterns
+from parsing.resolution_metrics import compute_resolution_metrics
+from parsing.symbol_resolver import package_dirs_of
+from ingestion.snapshot import content_fingerprint, snapshot_of_manifest
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+EVIDENCE_FILENAME = "repository_evidence.json"
 
 
 def parse_repository(
@@ -72,8 +81,10 @@ def parse_repository(
     owner     = phase1.get("repo", {}).get("owner", "unknown")
     repo_name = phase1.get("repo", {}).get("name", "unknown")
     files_dir = repo_folder / "files"
+    snapshot  = snapshot_of_manifest(phase1)
+    package_dirs = package_dirs_of(phase1)
 
-    logger.info("Starting parse of %s/%s", owner, repo_name)
+    logger.info("Starting parse of %s/%s @ %s", owner, repo_name, snapshot.commit_sha or snapshot.status)
 
     # -----------------------------------------------------------------------
     # Cache check
@@ -82,17 +93,31 @@ def parse_repository(
     parse_manifest_path = parsed_dir / config.PARSE_MANIFEST_FILENAME
 
     if parse_manifest_path.exists() and not force_reparse:
-        logger.info(
-            "Repository already parsed. Use --force to reparse. "
-            "Loading cached parse manifest."
-        )
         cached = load_json(parse_manifest_path)
-        return _dict_to_manifest(cached)
+        cached_version = cached.get("schema_version", 0)
+        # no blueprint_summary: parsed before Phase 3, when empty __init__.py files were invisible to import resolution
+        if cached_version == PARSER_SCHEMA_VERSION and "blueprint_summary" in cached and _evidence_is_current(parsed_dir):
+            logger.info(
+                "Repository already parsed (schema v%s). Use --force to reparse. "
+                "Loading cached parse manifest.", cached_version,
+            )
+            manifest = _dict_to_manifest(cached)
+            if manifest.blueprint_summary.get("status") == "failed" or not is_current(repo_folder):
+                _build_blueprint(repo_folder, manifest)          # the parse is fine, only the last stage is missing or outdated
+            return manifest
+        # An artifact written by a different parser schema must never be silently reused:
+        # its call_graph.json / entry_points.json have a different meaning.
+        logger.warning(
+            "Cached parse output for %s/%s (schema v%s, parser writes v%s) is outdated or has no current "
+            "repository_evidence.json; re-parsing.",
+            owner, repo_name, cached_version, PARSER_SCHEMA_VERSION,
+        )
 
     # -----------------------------------------------------------------------
     # Set up output directories
     # -----------------------------------------------------------------------
     (parsed_dir / "files").mkdir(parents=True, exist_ok=True)
+    (repo_folder / BLUEPRINT_PATH).unlink(missing_ok=True)      # it described the artifacts that are about to be replaced
 
     # -----------------------------------------------------------------------
     # Parse every file
@@ -191,14 +216,46 @@ def parse_repository(
     # Build call graph
     # -----------------------------------------------------------------------
     logger.info("Building call graph…")
-    call_graph = build_call_graph(parsed_files, dep_map, owner, repo_name)
+    call_graph = build_call_graph(parsed_files, dep_map, owner, repo_name, package_dirs)
     save_json(dataclasses.asdict(call_graph), parsed_dir / "call_graph.json")
+
+    # -----------------------------------------------------------------------
+    # Measure call resolution (Phase 1A) — measurement only, never changes the graph
+    # -----------------------------------------------------------------------
+    resolution_metrics = compute_resolution_metrics(parsed_files, call_graph)
+    if not resolution_metrics["consistent"]:
+        # Do not present untrustworthy numbers as fact: log loudly and record it
+        # in the manifest's error list next to the other parse problems.
+        for problem in resolution_metrics["problems"]:
+            logger.error("Resolution metrics inconsistent: %s", problem)
+            errors.append(f"resolution_metrics: {problem}")
+    logger.info(
+        "Call resolution: %s of %d calls resolved (rate=%s); unresolved by reason: %s",
+        resolution_metrics["resolved"], resolution_metrics["call_edges_considered"],
+        resolution_metrics["resolution_rate"], resolution_metrics["unresolved_by_reason"],
+    )
 
     # -----------------------------------------------------------------------
     # Find entry points
     # -----------------------------------------------------------------------
     logger.info("Finding entry points…")
-    entry_points = find_entry_points(parsed_files, dep_map)
+    def _read_source(path: str) -> Optional[str]:
+        try:
+            return (files_dir / path).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+
+    metadata_names = {"pyproject.toml", "setup.cfg", "setup.py"}
+    project_texts = {
+        e["path"]: t for e in phase1.get("files", [])
+        if Path(e.get("path", "")).name.lower() in metadata_names
+        and (t := _read_source(e["path"])) is not None
+    }
+    project_scripts = parse_project_scripts(project_texts)
+    entry_points = find_entry_points(
+        parsed_files, dep_map, source_reader=_read_source, project_scripts=project_scripts,
+        package_dirs=package_dirs,
+    )
     save_json(entry_points, parsed_dir / "entry_points.json")
 
     # -----------------------------------------------------------------------
@@ -210,6 +267,24 @@ def parse_repository(
     repo_all_paths = [f.get("path", "") for f in phase1.get("files", [])]
     patterns = detect_patterns(parsed_files, dep_map, repo_all_paths)
     save_json(patterns, parsed_dir / "patterns.json")
+
+    # -----------------------------------------------------------------------
+    # Extract repository evidence (Phase 2): routes, databases, HTTP, queues, infra, manifests
+    # -----------------------------------------------------------------------
+    logger.info("Extracting repository evidence…")
+    evidence_summary: dict = {}
+    (parsed_dir / EVIDENCE_FILENAME).unlink(missing_ok=True)      # never leave a previous run's evidence next to new parse output
+    try:
+        evidence = extract_evidence(
+            parsed_files, _read_source, [p for p in repo_all_paths if p], owner, repo_name,
+            commit_sha=snapshot.commit_sha, snapshot_id=content_fingerprint(phase1), package_dirs=package_dirs,
+        )
+        save_json(evidence, parsed_dir / EVIDENCE_FILENAME)
+        evidence_summary = evidence["metrics"]
+        errors.extend(f"evidence extractor {r['name']} {r['status']}" for r in evidence["extractors"] if r["status"] != "ok")
+    except Exception as exc:  # noqa: BLE001 — the parse itself succeeded; report, do not lose it
+        logger.exception("Evidence extraction failed")
+        errors.append(f"evidence extraction failed: {type(exc).__name__}")
 
     # -----------------------------------------------------------------------
     # Build and save ParseManifest
@@ -235,9 +310,17 @@ def parse_repository(
         detected_patterns=detected_pats,
         entry_points=ep_files,
         errors=errors,
+        resolution_metrics=resolution_metrics,
+        schema_version=PARSER_SCHEMA_VERSION,
+        evidence_summary=evidence_summary,
     )
 
     save_json(dataclasses.asdict(manifest), parse_manifest_path)
+
+    # -----------------------------------------------------------------------
+    # Build the RepoBlueprint (Phase 3) from the artifacts written above
+    # -----------------------------------------------------------------------
+    _build_blueprint(repo_folder, manifest)
 
     logger.info(
         "Parse complete: %d files | %d functions | %d classes | "
@@ -252,6 +335,29 @@ def parse_repository(
 # ---------------------------------------------------------------------------
 # Helper
 # ---------------------------------------------------------------------------
+
+def _build_blueprint(repo_folder: Path, manifest: ParseManifest) -> None:
+    """Build ``repo_blueprint.json`` and record the outcome in the parse manifest.
+
+    A failure does not discard the parse output, which other features use.  It is recorded as
+    ``blueprint_summary.status = "failed"``; the API job and the CLI report it as an error.
+    """
+    (repo_folder / BLUEPRINT_PATH).unlink(missing_ok=True)
+    try:
+        manifest.blueprint_summary = blueprint_status(build_and_save(repo_folder))
+    except Exception as exc:  # noqa: BLE001 — recorded and reported by the callers, see above
+        logger.exception("RepoBlueprint could not be built")
+        manifest.blueprint_summary = {"status": "failed", "error": str(exc) if isinstance(exc, BlueprintError) else type(exc).__name__}
+    save_json(dataclasses.asdict(manifest), repo_folder / config.PARSED_DIR_NAME / config.PARSE_MANIFEST_FILENAME)
+
+
+def _evidence_is_current(parsed_dir: Path) -> bool:
+    """True if a cached parse already has evidence of the layout this code writes (parses from before Phase 2 do not)."""
+    try:
+        return load_json(parsed_dir / EVIDENCE_FILENAME).get("schema_version") == EVIDENCE_SCHEMA_VERSION
+    except (OSError, ValueError):
+        return False
+
 
 def _dict_to_manifest(d: dict) -> ParseManifest:
     """Reconstruct a ParseManifest from a plain dict (loaded from JSON)."""
@@ -271,4 +377,8 @@ def _dict_to_manifest(d: dict) -> ParseManifest:
         detected_patterns=d.get("detected_patterns", []),
         entry_points=d.get("entry_points", []),
         errors=d.get("errors", []),
+        resolution_metrics=d.get("resolution_metrics", {}),
+        schema_version=d.get("schema_version", 0),
+        evidence_summary=d.get("evidence_summary", {}),
+        blueprint_summary=d.get("blueprint_summary", {}),
     )

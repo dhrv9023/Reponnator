@@ -39,6 +39,8 @@ import logging
 from pathlib import Path
 from typing import Optional
 
+from graph.call_graph_schema import normalize_call_graph
+
 logger = logging.getLogger(__name__)
 
 try:
@@ -98,6 +100,7 @@ class CodeKnowledgeGraph:
 
         self._adj: dict[str, dict] = {}   # fallback adjacency
         self._nodes: dict[str, dict] = {}
+        self.unresolved_edge_count = 0    # call sites the parser could not resolve
 
         # Derived data (computed after load)
         self._centrality: dict[str, float] = {}
@@ -142,23 +145,20 @@ class CodeKnowledgeGraph:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
 
-        for fn in data.get("functions", []):
-            name = fn.get("qualified_name") or fn.get("name", "")
-            if not name:
-                continue
-            self._nodes[name] = fn
+        # Schema knowledge is centralised in graph/call_graph_schema.py.
+        graph = normalize_call_graph(data)
+        self.unresolved_edge_count = graph.unresolved_edges
+
+        for name in graph.nodes:
+            meta = graph.node_meta.get(name, {})
+            self._nodes[name] = meta
             if self.G is not None:
-                self.G.add_node(name, **fn)
+                self.G.add_node(name, **meta)
             else:
                 self._adj.setdefault(name, {"out": [], "in": []})
 
-        for edge in data.get("edges", []):
-            caller = edge.get("caller", "")
-            callee = edge.get("callee", "")
-            if caller and callee:
-                self._add_edge(caller, callee, EdgeType.CALLS, **{
-                    k: v for k, v in edge.items() if k not in ("caller", "callee")
-                })
+        for caller, callee, attrs in graph.edges:
+            self._add_edge(caller, callee, EdgeType.CALLS, **attrs)
 
     def _load_import_graph(self, path: Path) -> None:
         with open(path, encoding="utf-8") as f:
@@ -252,7 +252,9 @@ class CodeKnowledgeGraph:
 
     @property
     def edge_count(self) -> int:
-        return self.G.number_of_edges() if self.G else 0
+        if self.G:
+            return self.G.number_of_edges()
+        return sum(len(v["out"]) for v in self._adj.values())
 
     def has_node(self, name: str) -> bool:
         return self.G.has_node(name) if self.G else name in self._nodes

@@ -11,6 +11,10 @@ import { apiClient } from '../api/client';
  * to stall at 80% indefinitely.
  */
 export function useJobPoller() {
+  // pollJobStatus(jobId, phaseName, onStepChange, onProgressChange) → Promise<repoKey>
+  //   polls GET /api/jobs/{id} every 1.2 s; resolves with the job's repo_key on status
+  //   'complete', rejects on 'failed' or on a network error, and always clears its interval.
+  //   `phaseName` only decides which slice of the overall 0–100 progress bar the job fills.
   // Map of jobId → setInterval handle so multiple jobs can poll concurrently
   const pollerMapRef = useRef<Map<string, ReturnType<typeof setInterval>>>(new Map());
 

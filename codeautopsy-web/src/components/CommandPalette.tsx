@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 interface CommandPaletteProps {
   isOpen: boolean;
   onClose: () => void;
-  onSelectView: (view: 'hero' | 'ingestion' | 'workspace' | 'story') => void;
+  onSelectView: (view: 'hero' | 'ingestion' | 'workspace' | 'story' | 'academy' | 'architecture') => void;
   onSelectRepo: (repoKey: string) => void;
   currentRepo: string;
 }
@@ -118,7 +118,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             Navigation Views
           </div>
           <div
-            onClick={() => { onSelectView('workspace'); onClose(); }}
+            onClick={() => { onSelectView('architecture'); onClose(); }}
             style={{
               padding: '10px 12px',
               borderRadius: '8px',
@@ -134,9 +134,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               <span>📊</span>
-              <span>Open Architectural Workspace</span>
+              <span>Open Architecture</span>
             </div>
-            <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>View Graph & Code</span>
+            <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Components, flows, deployment</span>
           </div>
 
           <div
@@ -172,8 +172,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               <div
                 key={repo.key}
                 onClick={() => {
-                  onSelectRepo(repo.key);
-                  onSelectView('workspace');
+                  onSelectRepo(repo.key);        // also opens its architecture
                   onClose();
                 }}
                 style={{

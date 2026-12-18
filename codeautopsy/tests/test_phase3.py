@@ -630,8 +630,9 @@ class TestPhase3Integration:
         pytest.importorskip("chromadb")
 
     @pytest.fixture
-    def repo_folder(self):
-        folder = _HERE / "data" / "repos" / "pallets__itsdangerous"
+    def repo_folder(self, real_repo_copy):
+        # A copy in the temporary data folder: chunking rewrites chunks/, which must not happen to real data.
+        folder = real_repo_copy("pallets__itsdangerous")
         if not (folder / "parsed" / "parse_manifest.json").exists():
             pytest.skip("Phase 2 output for pallets/itsdangerous not found")
         return folder

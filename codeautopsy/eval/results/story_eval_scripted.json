@@ -1,0 +1,138 @@
+{
+ "fixtures": {
+  "library": {
+   "discrepancies": true,
+   "stores": true,
+   "services": true,
+   "routes": true,
+   "api_links": true,
+   "sheet_problems": 0,
+   "facts": 11
+  },
+  "web_app": {
+   "discrepancies": true,
+   "stores": true,
+   "services": true,
+   "routes": true,
+   "api_links": true,
+   "sheet_problems": 0,
+   "facts": 20
+  },
+  "monorepo": {
+   "discrepancies": true,
+   "stores": true,
+   "services": true,
+   "routes": true,
+   "api_links": true,
+   "sheet_problems": 0,
+   "facts": 21
+  },
+  "external_http": {
+   "discrepancies": true,
+   "stores": true,
+   "services": true,
+   "routes": true,
+   "api_links": true,
+   "sheet_problems": 0,
+   "facts": 19
+  },
+  "queue": {
+   "discrepancies": true,
+   "stores": true,
+   "services": true,
+   "routes": true,
+   "api_links": true,
+   "sheet_problems": 0,
+   "facts": 20
+  },
+  "misleading_readme": {
+   "discrepancies": true,
+   "stores": true,
+   "services": true,
+   "routes": true,
+   "api_links": true,
+   "sheet_problems": 0,
+   "facts": 19
+  }
+ },
+ "layer_a": {
+  "unknown fact id: reject (expected reject)": 6,
+  "invented technology: reject (expected reject)": 6,
+  "invented number: reject (expected reject)": 6,
+  "intention language: reject (expected reject)": 6,
+  "unlabelled inference: reject (expected reject)": 6,
+  "fact restated: pass (expected pass)": 6,
+  "documented as observed: reject (expected reject)": 6,
+  "documented, attributed: pass (expected pass)": 6,
+  "unknown stated: pass (expected pass)": 6
+ },
+ "required": {
+  "library": {
+   "must_cover": [
+    "verdict.totals"
+   ],
+   "covered": [
+    "verdict.totals"
+   ],
+   "weak_points": 2,
+   "status": "facts_only"
+  },
+  "web_app": {
+   "must_cover": [
+    "journey.coverage"
+   ],
+   "covered": [
+    "journey.coverage"
+   ],
+   "weak_points": 3,
+   "status": "facts_only"
+  },
+  "monorepo": {
+   "must_cover": [
+    "journey.coverage",
+    "journey.stops"
+   ],
+   "covered": [
+    "journey.coverage",
+    "journey.stops"
+   ],
+   "weak_points": 3,
+   "status": "facts_only"
+  },
+  "external_http": {
+   "must_cover": [
+    "journey.coverage"
+   ],
+   "covered": [
+    "journey.coverage"
+   ],
+   "weak_points": 2,
+   "status": "facts_only"
+  },
+  "queue": {
+   "must_cover": [
+    "verdict.totals"
+   ],
+   "covered": [
+    "verdict.totals"
+   ],
+   "weak_points": 3,
+   "status": "facts_only"
+  },
+  "misleading_readme": {
+   "must_cover": [
+    "choices.discrepancy",
+    "journey.coverage",
+    "journey.stops"
+   ],
+   "covered": [
+    "choices.discrepancy",
+    "journey.coverage",
+    "journey.stops"
+   ],
+   "weak_points": 3,
+   "status": "facts_only"
+  }
+ },
+ "data_folder": "temporary (removed)"
+}

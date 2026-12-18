@@ -27,7 +27,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # Import routers
-from api.routers import repos, parse, chunk, qa, diagram, story, jobs
+from api.routers import repos, parse, chunk, qa, diagram, story, jobs, architecture
 from api.middleware import setup_exception_handlers
 from api.models import HealthResponse
 
@@ -75,6 +75,7 @@ app.include_router(parse.router, prefix="/api/parse", tags=["Parsing"])
 app.include_router(chunk.router, prefix="/api/chunk", tags=["Chunking"])
 app.include_router(qa.router, prefix="/api/qa", tags=["Q&A"])
 app.include_router(diagram.router, prefix="/api/diagram", tags=["Diagram"])
+app.include_router(architecture.router, prefix="/api/architecture", tags=["Architecture"])
 app.include_router(story.router, prefix="/api/story", tags=["Story"])
 app.include_router(jobs.router, prefix="/api/jobs", tags=["Jobs"])
 

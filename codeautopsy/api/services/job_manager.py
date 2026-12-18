@@ -44,13 +44,15 @@ from typing import AsyncIterator, List, Optional
 from dataclasses import dataclass, field, asdict
 from enum import Enum
 
+import config
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Database path — inside the existing data/ directory (already gitignored).
 # Resolved relative to this file: codeautopsy/api/services/ → codeautopsy/data/
 # ---------------------------------------------------------------------------
-_DB_PATH: Path = Path(__file__).parent.parent.parent / "data" / "jobs.db"
+_DB_PATH: Path = config.JOBS_DB_PATH          # data/jobs.db unless CODEAUTOPSY_DATA_ROOT moves it
 
 _CREATE_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS jobs (

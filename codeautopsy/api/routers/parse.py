@@ -37,7 +37,13 @@ async def run_parse_job(job_id: str, repo_key: str, force: bool):
             force_reparse=force,
         )
         
-        await job_manager.update_progress(job_id, 100, "Complete")
+        blueprint = manifest.blueprint_summary
+        if blueprint.get("status") == "failed":
+            await job_manager.mark_failed(job_id, f"Files were parsed, but the RepoBlueprint could not be built: {blueprint.get('error')}")
+            return
+
+        step = "Complete" if blueprint.get("status") == "complete" else f"Complete (partial blueprint: {'; '.join(blueprint.get('reasons', []))[:200]})"
+        await job_manager.update_progress(job_id, 100, step)
         await job_manager.mark_complete(job_id)
         
         logger.info(f"Parse complete: {repo_key}")

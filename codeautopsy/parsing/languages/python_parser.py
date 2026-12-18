@@ -5,6 +5,21 @@ Handles .py, .pyi, .pyw files. Extracts functions (including nested,
 async, lambda), classes (including dataclasses, abstract, inner),
 imports (absolute, relative, star, conditional), call relationships,
 global variables, and entry point detection.
+
+Phase 1B additions (what the call-graph resolver and entry-point finder consume):
+
+* ``ParsedFunction.scope``      enclosing class/function chain ("" | "Cls" | "Cls.method").
+* ``ParsedFunction.call_sites`` one ``ParsedCallSite`` per call expression in the function's OWN
+  body (nested defs excluded): name, full attribute chain, receiver, real line/column, source line.
+  The legacy ``calls`` list (unique bare names, nested included) is unchanged for old consumers.
+* ``ParsedFunction.bindings``   names the body (re)binds, with the constructor when the value is
+  ``Name(...)`` — evidence for the labelled receiver-type inference.
+* ``ParsedFile.module_call_sites`` / ``main_block_line``: import-time calls (``app = FastAPI()``)
+  and an AST-verified ``if __name__ == "__main__":`` (the old substring test also fired inside
+  docstrings and comments).
+
+Limits: decorators are stored WITHOUT their arguments ("router.get"); call chains are only
+recorded when made of plain identifiers (``a().b()`` has receiver ``<expr>``).
 """
 
 from __future__ import annotations
@@ -16,6 +31,7 @@ from tree_sitter import Node
 
 from config import MAX_FUNCTION_BODY_CHARS
 from parsing import (
+    ParsedCallSite,
     ParsedClass,
     ParsedFunction,
     ParsedImport,
@@ -228,8 +244,12 @@ class PythonParser(BaseParser):
         if len(full_body) > MAX_FUNCTION_BODY_CHARS:
             full_body = "[TRUNCATED — see source file]"
 
-        # Calls
+        # Calls: `calls` keeps the legacy "unique bare names" meaning for old consumers;
+        # `call_sites` is the Phase 1B record (chains, receivers, real lines).
         calls = self._extract_calls_in_node(func_node, source_bytes)
+        call_sites = self._extract_call_sites(func_node, source_bytes)
+        bindings = self._extract_bindings(func_node, source_bytes)
+        scope = ".".join(self._scope_chain(func_node, source_bytes))
 
         # Complexity
         complexity = self.calculate_complexity(func_node, source_bytes)
@@ -254,6 +274,10 @@ class PythonParser(BaseParser):
             decorators=decorators,
             calls=calls,
             complexity_score=complexity,
+            scope=scope,
+            call_sites=call_sites,
+            has_call_sites=True,
+            bindings=bindings,
         )
 
     def _build_class(
@@ -575,6 +599,211 @@ class PythonParser(BaseParser):
                 seen.add(name)
                 calls.append(name)
         return calls
+
+    # -----------------------------------------------------------------------
+    # Phase 1B: scopes and call sites
+    # -----------------------------------------------------------------------
+
+    def _scope_chain(self, node: Node, source_bytes: bytes) -> list[str]:
+        """Names of the classes/functions enclosing ``node``, outermost first.
+
+        ``def m`` in ``class A`` -> ``["A"]``; ``def inner`` inside that method ->
+        ``["A", "m"]``.  Together with the function's own name this is its position in
+        the file's scope tree, which is what makes a symbol id unique even when a
+        nested function shares a name with a module-level one.
+        """
+        chain: list[str] = []
+        cur = node.parent
+        while cur is not None:
+            if cur.type in ("class_definition", "function_definition"):
+                name_node = cur.child_by_field_name("name")
+                if name_node is not None:
+                    chain.append(self.get_node_text(name_node, source_bytes))
+            cur = cur.parent
+        chain.reverse()
+        return chain
+
+    @staticmethod
+    def _name_chain(node: Optional[Node], source_bytes: bytes) -> Optional[list[str]]:
+        """``a.b.c`` -> ``["a", "b", "c"]`` when it is only identifiers and dots, else None."""
+        parts: list[str] = []
+        cur = node
+        while cur is not None:
+            if cur.type == "identifier":
+                parts.append(source_bytes[cur.start_byte:cur.end_byte].decode("utf-8", errors="replace"))
+                parts.reverse()
+                return parts
+            if cur.type == "attribute":
+                attr = cur.child_by_field_name("attribute")
+                if attr is None:
+                    return None
+                parts.append(source_bytes[attr.start_byte:attr.end_byte].decode("utf-8", errors="replace"))
+                cur = cur.child_by_field_name("object")
+                continue
+            return None
+        return None
+
+    def _call_site_from(
+        self, call: Node, source_bytes: bytes, lines: list[str], in_main_block: bool = False
+    ) -> ParsedCallSite:
+        """Describe one ``call`` AST node (name, chain, receiver, line, context)."""
+        fn = call.child_by_field_name("function")
+        line_no = call.start_point[0] + 1
+        context = lines[line_no - 1].strip()[:160] if 0 < line_no <= len(lines) else ""
+        name = chain = receiver = ""
+        kind = "dynamic"
+        if fn is not None and fn.type == "identifier":
+            name = chain = self.get_node_text(fn, source_bytes)
+            kind = "direct"
+        elif fn is not None and fn.type == "attribute":
+            kind = "attribute"
+            attr = fn.child_by_field_name("attribute")
+            obj = fn.child_by_field_name("object")
+            name = self.get_node_text(attr, source_bytes) if attr is not None else ""
+            parts = self._name_chain(obj, source_bytes)
+            if parts is not None:
+                receiver = ".".join(parts)
+                chain = f"{receiver}.{name}"
+            elif (obj is not None and obj.type == "call"
+                  and self._call_target_text(obj, source_bytes) == "super"):
+                receiver = "super()"
+            else:
+                receiver = "<expr>"
+        else:
+            receiver = "<expr>"
+        assigned = ""
+        parent = call.parent
+        if parent is not None and parent.type == "assignment" and parent.child_by_field_name("right") == call:
+            left = parent.child_by_field_name("left")
+            if left is not None and left.type == "identifier":
+                assigned = self.get_node_text(left, source_bytes)
+        return ParsedCallSite(
+            name=name, line=line_no, chain=chain, receiver=receiver, kind=kind,
+            column=call.start_point[1], context=context, assigned_to=assigned,
+            in_main_block=in_main_block,
+        )
+
+    def _call_target_text(self, call: Node, source_bytes: bytes) -> str:
+        fn = call.child_by_field_name("function")
+        return self.get_node_text(fn, source_bytes) if fn is not None and fn.type == "identifier" else ""
+
+    def _extract_call_sites(self, func_node: Node, source_bytes: bytes) -> list[ParsedCallSite]:
+        """Calls made by this function's own body, in source order.
+
+        Calls inside a nested ``def`` / ``class`` are NOT included: they are made by that
+        nested function (which is extracted separately).  The legacy ``calls`` list does
+        include them; the difference is deliberate — attributing them to the outer
+        function would create call edges that never happen.
+        """
+        lines = source_bytes.decode("utf-8", errors="replace").splitlines()
+        sites: list[ParsedCallSite] = []
+        body = func_node.child_by_field_name("body")
+        stack = [body] if body is not None else []
+        # Depth-first, left-to-right so `sites` is in source order.
+        while stack:
+            node = stack.pop()
+            if node.type in ("function_definition", "class_definition"):
+                continue
+            if node.type == "call":
+                sites.append(self._call_site_from(node, source_bytes, lines))
+            stack.extend(reversed(node.children))
+        return sites
+
+    def extract_module_bindings(self, tree, source_bytes: bytes, file_path: str) -> list[dict]:
+        """Names bound at module level, outside functions and class bodies (same shape as function bindings)."""
+        return self._bindings_below(tree.root_node, source_bytes)
+
+    def _extract_bindings(self, func_node: Node, source_bytes: bytes) -> list[dict]:
+        """Names bound in this function's own body (nested defs excluded); see ``ParsedFunction.bindings``."""
+        body = func_node.child_by_field_name("body")
+        return self._bindings_below(body, source_bytes) if body is not None else []
+
+    def _bindings_below(self, start: Node, source_bytes: bytes) -> list[dict]:
+        out: list[dict] = []
+        stack = [start]
+
+        def add(target: Optional[Node], ctor: str, line: int) -> None:
+            if target is None:
+                return
+            if target.type == "identifier":
+                out.append({"target": self.get_node_text(target, source_bytes), "ctor": ctor, "line": line})
+            elif target.type == "attribute":
+                parts = self._name_chain(target, source_bytes)
+                if parts and parts[0] in ("self", "cls"):
+                    out.append({"target": ".".join(parts), "ctor": ctor, "line": line})
+            elif target.type in ("pattern_list", "tuple_pattern", "list_pattern", "tuple", "list"):
+                for child in target.named_children:
+                    add(child, "", line)
+
+        while stack:
+            node = stack.pop()
+            if node.type in ("function_definition", "class_definition"):
+                continue
+            line = node.start_point[0] + 1
+            if node.type == "assignment":
+                right = node.child_by_field_name("right")
+                if right is not None and right.type == "none":
+                    pass                                   # `x = None` says nothing about x's eventual type
+                elif right is not None and right.type == "call":
+                    fn = right.child_by_field_name("function")
+                    parts = self._name_chain(fn, source_bytes) if fn is not None else None
+                    add(node.child_by_field_name("left"), ".".join(parts) if parts else "", line)
+                else:
+                    add(node.child_by_field_name("left"), "", line)
+            elif node.type == "augmented_assignment":
+                add(node.child_by_field_name("left"), "", line)
+            elif node.type in ("for_statement", "for_in_clause"):
+                add(node.child_by_field_name("left"), "", line)
+            elif node.type in ("as_pattern", "as_pattern_target"):
+                for child in node.named_children:
+                    if child.type == "as_pattern_target" or child.type == "identifier":
+                        add(child.named_children[0] if child.type == "as_pattern_target" and child.named_children else child, "", line)
+            elif node.type == "named_expression":
+                add(node.child_by_field_name("name"), "", line)
+            elif node.type == "except_clause":
+                for child in node.named_children:
+                    if child.type == "identifier":
+                        add(child, "", line)
+            stack.extend(reversed(node.children))
+        return out
+
+    def extract_module_call_sites(self, tree, source_bytes: bytes, file_path: str) -> list[ParsedCallSite]:
+        """Calls executed when the module is imported/run (outside any ``def``)."""
+        lines = source_bytes.decode("utf-8", errors="replace").splitlines()
+        sites: list[ParsedCallSite] = []
+        stack: list[tuple[Node, bool]] = [(tree.root_node, False)]
+        while stack:
+            node, in_main = stack.pop()
+            if node.type == "function_definition":
+                # Decorators are siblings (decorated_definition), so skipping the def skips only its body.
+                continue
+            if node.type == "if_statement" and self._is_main_guard(node, source_bytes):
+                in_main = True
+            if node.type == "call":
+                sites.append(self._call_site_from(node, source_bytes, lines, in_main_block=in_main))
+            stack.extend((c, in_main) for c in reversed(node.children))
+        return sites
+
+    def _is_main_guard(self, if_node: Node, source_bytes: bytes) -> bool:
+        """True for ``if __name__ == "__main__":`` (either operand order, any quote style)."""
+        cond = if_node.child_by_field_name("condition")
+        if cond is None or cond.type != "comparison_operator":
+            return False
+        text = self.get_node_text(cond, source_bytes)
+        compact = text.replace(" ", "")
+        return compact in ('__name__=="__main__"', "__name__=='__main__'",
+                           '"__main__"==__name__', "'__main__'==__name__")
+
+    def find_main_block_line(self, tree, source_bytes: bytes) -> int:
+        """Line of the first top-level ``if __name__ == "__main__":`` (0 when absent).
+
+        Replaces the older substring test (``"__name__" in src and "__main__" in src``),
+        which also fired on comments, docstrings and unrelated code.
+        """
+        for child in tree.root_node.children:
+            if child.type == "if_statement" and self._is_main_guard(child, source_bytes):
+                return child.start_point[0] + 1
+        return 0
 
     def _extract_lambdas(
         self, tree, source_bytes: bytes, file_path: str

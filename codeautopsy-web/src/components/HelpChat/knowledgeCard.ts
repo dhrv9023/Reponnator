@@ -32,7 +32,7 @@ The system is divided into seven distinct engineering phases. All seven phases a
 | **Phase 4** | Multi-Agent RAG | ✅ **COMPLETED** | Context retriever, query processor, conversation log memory, and citation formatter |
 | **Phase 5** | Dashboard (Web UI) | ✅ **COMPLETED** | Cinema-grade React web app, SVG interactive graphs, and floating support widget |
 | **Phase 6** | Architecture Diagram | ✅ **COMPLETED** | Structural graph generator producing Mermaid .mmd formats and node/edge metadata |
-| **Phase 7** | Narrative Story | ✅ **COMPLETED** | Narrative engine translating code semantics into a structured story ("The Repponator") |
+| **Phase 5** | Evidence-backed story | ✅ **COMPLETED** | Claims generated from analysis facts, checked twice, each linked to evidence (replaces the Phase 7 narrative) |
 
 ---
 
@@ -130,16 +130,13 @@ The system is divided into seven distinct engineering phases. All seven phases a
 
 ---
 
-## 📖 10. PHASE 7: REPPONATOR ARCHITECTURAL STORY (THE REPPONATOR)
-### How it was built:
-- **Narrative Story Generator**: Formulates detailed human-readable codebase walkthroughs using advanced LLM models (e.g. Groq llama-3.3-70b-versatile).
-- **Structured Sections**: Produces a standardized JSON containing 7 core architectural elements:
-  1. \`primary_commitment\`: Founding technical design decisions.
-  2. \`origin_story\`: The history and architectural background.
-  3. \`how_it_flows\`: The end-to-end data processing workflow.
-  4. \`key_modules\`: Explains the unique role of main modules ("The Signatory", "The Translator").
-  5. \`design_tensions\`: Internal tradeoffs (e.g., performance vs. flexibility).
-  6. \`founding_metaphor\`: Vivid imagery describing code characteristics.
-  7. \`verdict\`: Balanced, honest assessment of codebase strength and risks.
-- **Resilient Fallback**: Implements multi-tier JSON parser recovery to handle LLM format changes and fallback placeholders for mini/empty repos.
+## 📖 10. REPPONATOR: EVIDENCE-BACKED STORY (rebuilt in Phase 5)
+### How it works now:
+- **Facts first**: code builds numbered facts from the RepoBlueprint and the README (each fact cites blueprint evidence, exact README lines, or an analysis total).
+- **Claims from facts**: the configured model (Gemini) writes short claims that cite fact ids; it never sees or invents evidence ids.
+- **Two checks**: deterministic rules (fact ids exist, claim type fits the facts, no invented names or numbers, no intention language) and a second model call that judges support. The second check is a filter, not a proof.
+- **Seven sections**: The Mission, The Blueprint, The Journey, The Characters, The Engineering Choices, The Weak Points and Unknowns, The Verdict.
+- **Labels**: Documented / Observed in source / Inferred / Not established; evidence strength is not a probability.
+- **Failures**: if the model does not answer, a facts-only page is saved and the job is marked failed. An old story is flagged as not current.
+- The old narrative (origin story, founding metaphor) was removed.
 `;

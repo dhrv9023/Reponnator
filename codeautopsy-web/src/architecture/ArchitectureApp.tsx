@@ -1,0 +1,186 @@
+/**
+ * architecture/ArchitectureApp.tsx — the architecture workspace: four views of one repository.
+ *
+ * State lives in `query` (which view, what is expanded, entry point, layer) and goes to the server, which returns the finished
+ * nodes and arrows. View, entry point and layer are mirrored into the URL (`arch`, `entry`, `layer`) so that a view can be
+ * shared and the back button works. Filters and selection stay in the browser. A link may also name a node to select and
+ * what to expand to make it visible (`node`, `expanded`, repeated); the story page uses this to open a claim's entity.
+ *
+ * If the backend has no valid blueprint this screen says so and offers to rebuild it. It never falls back to the older
+ * call-graph diagram.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ApiError, apiClient } from '../api/client';
+import { useJobPoller } from '../hooks/useJobPoller';
+import Canvas, { type CanvasHandle } from './Canvas';
+import { VIEWS } from './constants';
+import DetailsPanel from './DetailsPanel';
+import { filterEdge, layoutView } from './layout';
+import Rail, { type Filters } from './Rail';
+import SearchBox from './SearchBox';
+import type { ArchitectureView, Layer, SearchHit, Selection, ViewEdge, ViewName, ViewNode, ViewQuery } from './types';
+import './architecture.css';
+
+const NO_FILTERS: Filters = { hidden: new Set(), established: true, inferred: true };
+
+function readUrl(): ViewQuery {
+  const p = new URLSearchParams(window.location.search);
+  const view = VIEWS.find((v) => v.id === p.get('arch'))?.id ?? 'components';
+  const layer = p.get('layer');
+  const expanded = p.getAll('expanded').filter(Boolean);
+  return { view, expanded: expanded.length ? expanded.sort() : null, entry: view === 'flow' ? p.get('entry') : null, layer: view === 'deployment' && (layer === 'runtime' || layer === 'automation') ? layer : null };
+}
+
+/** The node a link asks to select, if any. */
+function urlNode(): string | null {
+  return new URLSearchParams(window.location.search).get('node');
+}
+
+function writeUrl(q: ViewQuery, repoKey: string) {
+  const p = new URLSearchParams({ view: 'architecture', repo: repoKey, arch: q.view });
+  if (q.entry) p.set('entry', q.entry);
+  if (q.layer) p.set('layer', q.layer);
+  const url = `${window.location.pathname}?${p}`;
+  if (url !== window.location.pathname + window.location.search) window.history.pushState({ view: 'architecture', repo: repoKey }, '', url);
+}
+
+type Problem = { kind: 'missing' | 'rebuild' | 'offline' | 'other'; message: string };
+
+export default function ArchitectureApp({ repoKey }: { repoKey: string }) {
+  const [query, setQuery] = useState<ViewQuery>(readUrl);
+  const [view, setView] = useState<ArchitectureView | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [selection, setSelection] = useState<Selection>(() => { const n = urlNode(); return n ? { kind: 'node', id: n } : null; });
+  const [found, setFound] = useState<SearchHit | null>(null);
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [anchor, setAnchor] = useState<string | null>(null);
+  const [railOpen, setRailOpen] = useState(false);
+  const [reload, setReload] = useState(0);
+  const canvas = useRef<CanvasHandle>(null);
+  const reveal = useRef<string | null>(urlNode());
+
+  useEffect(() => {
+    let live = true;
+    setLoading(true);
+    apiClient.getArchitecture(repoKey, query).then(
+      (v) => { if (live) { setView(v); setProblem(null); setLoading(false); } },
+      (e: unknown) => {
+        if (!live) return;
+        const status = e instanceof ApiError ? e.status : 0;
+        const message = e instanceof Error ? e.message : 'Unknown error';
+        // an entry point from an old link may be gone: show the default instead of an error
+        if (status === 404 && query.entry) { setQuery({ ...query, entry: null }); return; }
+        setView(null);
+        setLoading(false);
+        setProblem({ kind: status === 0 ? 'offline' : status === 404 ? 'missing' : status === 409 ? 'rebuild' : 'other', message });
+      },
+    );
+    return () => { live = false; };
+  }, [repoKey, query, reload]);
+
+  useEffect(() => {
+    const back = () => { const n = urlNode(); reveal.current = n; setSelection(n ? { kind: 'node', id: n } : null); setQuery(readUrl()); };
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
+
+  const go = useCallback((q: ViewQuery, select: Selection = null) => {
+    writeUrl(q, repoKey);
+    setSelection(select);
+    setFound(null);
+    setAnchor(null);
+    setFilters(NO_FILTERS);
+    setQuery(q);
+    setRailOpen(false);
+  }, [repoKey]);
+
+  const toggle = useCallback((n: ViewNode) => {
+    if (!view) return;
+    const open = new Set(view.expanded);
+    if (open.has(n.id)) open.delete(n.id); else open.add(n.id);
+    setAnchor(n.id);
+    setQuery({ ...query, entry: view.entry ?? query.entry, expanded: [...open].sort() });
+  }, [view, query]);
+
+  const pick = (h: SearchHit) => {
+    const open = h.view === view?.meta.view ? new Set([...view.expanded, ...h.expanded]) : new Set(h.expanded);
+    reveal.current = h.node;
+    go({ view: h.view, expanded: open.size ? [...open].sort() : null, entry: h.entry ?? null, layer: null }, { kind: 'node', id: h.node });
+    setFound(h);
+  };
+
+  const layout = useMemo(() => (view ? layoutView(view) : null), [view]);
+  const edges = useMemo(() => (view ? view.edges.map((e) => filterEdge(e, filters.hidden, filters.established, filters.inferred)).filter((e): e is ViewEdge => e !== null) : []), [view, filters]);
+
+  // after a search hit has been drawn, bring it to the middle
+  useEffect(() => {
+    if (view && reveal.current && view.nodes.some((n) => n.id === reveal.current)) { const id = reveal.current; reveal.current = null; requestAnimationFrame(() => canvas.current?.centre(id)); }
+  }, [view, layout]);
+
+  const snap = view?.meta.snapshot;
+  return (
+    <div className="ar-root">
+      <header className="ar-top">
+        <div className="ar-tabs" role="tablist" aria-label="Architecture views">
+          {VIEWS.map((v) => <button key={v.id} type="button" role="tab" aria-selected={query.view === v.id} title={v.question} onClick={() => go({ view: v.id, expanded: null, entry: null, layer: null })}>{v.label}</button>)}
+        </div>
+        <SearchBox repoKey={repoKey} onPick={pick} />
+        {snap && (
+          <p className="ar-commit">{view.meta.owner}/{view.meta.name}{' '}
+            {snap.pinned && snap.commit_sha ? <a className="mono" href={`${snap.url}/tree/${snap.commit_sha}`} target="_blank" rel="noopener noreferrer" title={`Analysed at commit ${snap.commit_sha}`}>{snap.commit_sha.slice(0, 10)}</a> : <span className="ar-unpinned">commit not recorded</span>}
+          </p>
+        )}
+      </header>
+      {view && <p className="ar-statement">{view.meta.statement}</p>}
+      {snap?.warning && <p className="ar-banner">{snap.warning}</p>}
+      {view && view.meta.blueprint_status === 'partial' && <p className="ar-banner">The analysis of this repository is incomplete, so parts can be missing here. Reasons are listed in the details.</p>}
+
+      {problem ? <ProblemScreen problem={problem} repoKey={repoKey} onRetry={() => setReload((n) => n + 1)} /> : (
+        <div className={`ar-body ${railOpen ? 'rail-open' : ''}`}>
+          {view && <Rail view={view} filters={filters} shown={edges.length} onFilters={setFilters} onEntry={(entry) => go({ view: 'flow', entry, expanded: null })} onLayer={(layer: Layer) => go({ view: 'deployment', layer })} />}
+          <div className="ar-stage" aria-busy={loading}>
+            {view && layout && (view.nodes.length ? (
+              <Canvas ref={canvas} nodes={view.nodes} edges={edges} layout={layout} selection={selection} anchor={anchor} fitKey={`${view.meta.blueprint_hash}:${view.meta.view}:${view.entry}:${view.layer}`} onSelect={(s) => { setSelection(s); setFound(null); }} onToggle={toggle} />
+            ) : <div className="ar-empty"><h2>Nothing to draw</h2><p>{view.meta.warnings[0] ?? 'The analysis found nothing for this view.'}</p></div>)}
+            {loading && <p className="ar-loading" role="status">{view ? 'Updating' : 'Loading the architecture'}</p>}
+            <div className="ar-tools">
+              <button type="button" className="ar-rail-button" aria-expanded={railOpen} onClick={() => setRailOpen(!railOpen)}>Filters and legend</button>
+              <button type="button" onClick={() => canvas.current?.zoom(1.25)} aria-label="Zoom in">+</button>
+              <button type="button" onClick={() => canvas.current?.zoom(0.8)} aria-label="Zoom out">−</button>
+              <button type="button" onClick={() => canvas.current?.fit()}>Fit</button>
+              <button type="button" onClick={() => { go({ view: query.view, expanded: null, entry: view?.entry ?? null, layer: view?.layer ?? null }); canvas.current?.fit(); }}>Reset</button>
+            </div>
+          </div>
+          {view && <DetailsPanel repoKey={repoKey} view={view} query={{ view: view.meta.view, expanded: view.expanded.length ? view.expanded : null, entry: view.entry, layer: view.layer }} edges={edges} selection={selection} found={found} onSelect={(s) => { setSelection(s); if (s?.kind === 'node') canvas.current?.centre(s.id); }} onToggle={toggle} onOpenFlow={(entry) => go({ view: 'flow' as ViewName, entry, expanded: null })} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProblemScreen({ problem, repoKey, onRetry }: { problem: Problem; repoKey: string; onRetry: () => void }) {
+  const { pollJobStatus, stopPolling } = useJobPoller();
+  const [step, setStep] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => stopPolling, [stopPolling]);
+  const rebuild = async () => {
+    setFailed(null);
+    setStep('Starting');
+    try {
+      const job = await apiClient.parseRepo(repoKey);
+      await pollJobStatus(job.job_id, 'parse', setStep, () => undefined);
+      onRetry();
+    } catch (e) { setFailed(e instanceof Error ? e.message : 'The analysis failed.'); } finally { setStep(null); }
+  };
+  const title = { missing: 'This repository has not been ingested', rebuild: 'The architecture has to be rebuilt', offline: 'The backend does not answer', other: 'The architecture could not be loaded' }[problem.kind];
+  return (
+    <div className="ar-empty" role="alert">
+      <h2>{title}</h2>
+      <p>{problem.kind === 'offline' ? 'Start it, then try again.' : problem.message}</p>
+      {problem.kind === 'offline' && <pre>cd codeautopsy{'\n'}python -m uvicorn api.main:app --port 8000</pre>}
+      {failed && <p className="ar-note warn">{failed}</p>}
+      {problem.kind === 'rebuild' ? <button type="button" className="ar-button" disabled={step !== null} onClick={rebuild}>{step ?? 'Rebuild the analysis'}</button> : <button type="button" className="ar-button" onClick={onRetry}>Try again</button>}
+    </div>
+  );
+}

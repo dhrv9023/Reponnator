@@ -28,10 +28,12 @@ from ingestion.file_filter import (
 from ingestion.github_client import (
     GitHubClient,
     GitHubClientError,
+    RefNotFoundError,
     RepoNotFoundError,
     RepoPrivateError,
 )
 from ingestion.language_detector import detect_languages
+from ingestion.snapshot import Snapshot
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -96,6 +98,8 @@ class FetchResult:
     fetch_timestamp: str               # ISO 8601
     errors: list[str]                  # non-fatal errors encountered
     warnings: list[str] = field(default_factory=list)
+    snapshot: Optional[Snapshot] = None
+    """Exact version that was ingested (Phase 3A); ``None`` only for results built by hand."""
 
 
 # ---------------------------------------------------------------------------
@@ -114,7 +118,8 @@ def fetch_repository(
     Pipeline steps:
         1. Validate repo existence and accessibility.
         2. Fetch rich repository metadata.
-        3. Retrieve the recursive file tree.
+        3. Resolve the branch to a commit SHA, then retrieve the recursive file
+           tree of that commit (and, later, every file from it).
         4. Apply :func:`~ingestion.file_filter.should_fetch_file` to every entry.
         5. Fetch content for each passing file, with binary detection.
         6. Respect ``MAX_TOTAL_SIZE_BYTES`` — stop early if exceeded.
@@ -125,7 +130,7 @@ def fetch_repository(
         github_client: An initialised :class:`~ingestion.github_client.GitHubClient`.
         owner:         Repository owner (user or organisation).
         repo_name:     Repository name.
-        branch:        Branch to fetch; ``None`` uses the default branch.
+        branch:        Branch, tag or commit to fetch; ``None`` uses the default branch.
 
     Returns:
         A :class:`FetchResult` dataclass.
@@ -165,7 +170,24 @@ def fetch_repository(
     # -----------------------------------------------------------------------
     # Step 2: Fetch file tree
     # -----------------------------------------------------------------------
-    tree_entries = github_client.get_file_tree(repo, branch=effective_branch)
+    # Resolve the branch ONCE.  From here on every request names the commit, so a push
+    # during ingestion cannot mix two versions.  If GitHub cannot tell us the commit we
+    # still ingest, but the snapshot says so and claims no commit.
+    commit_sha = tree_sha = unpinned_reason = None
+    try:
+        commit_sha, tree_sha = github_client.resolve_commit(repo, effective_branch)
+        logger.info("Pinned %r to commit %s.", effective_branch, commit_sha)
+    except RefNotFoundError:
+        raise
+    except GitHubClientError as exc:
+        unpinned_reason = "the commit of the branch could not be resolved during ingestion"
+        logger.warning("Could not resolve %r to a commit: %s", effective_branch, exc)
+        warnings.append("Snapshot is not pinned to a commit: files were requested by branch name.")
+    fetch_ref = commit_sha or effective_branch
+
+    tree_entries, tree_truncated = github_client.get_tree(repo, tree_sha or effective_branch)
+    if tree_truncated:
+        warnings.append("GitHub truncated the file tree; files beyond its limit are unknown.")
     blob_entries = [e for e in tree_entries if e["type"] == "blob"]
     submodule_entries = [e for e in tree_entries if e["type"] == "commit"]
     total_tree_blobs = len(blob_entries)
@@ -233,7 +255,7 @@ def fetch_repository(
         sha        = entry["sha"]
 
         content = _fetch_file_safe(
-            github_client, repo, path, effective_branch, sha, errors
+            github_client, repo, path, fetch_ref, sha, errors
         )
 
         if content is None:
@@ -266,6 +288,7 @@ def fetch_repository(
         len(to_fetch), _FETCH_WORKERS,
     )
 
+    downloaded: list[FetchedFile] = []
     with ThreadPoolExecutor(max_workers=_FETCH_WORKERS) as pool:
         future_map = {pool.submit(_fetch_one, entry): entry for entry in to_fetch}
 
@@ -297,26 +320,31 @@ def fetch_repository(
             with _lock:
                 if isinstance(result, SkippedFile):
                     skipped_files.append(result)
-                elif isinstance(result, FetchedFile):
-                    # Total size guard (thread-safe check)
-                    if total_bytes_fetched + result.size_bytes > MAX_TOTAL_SIZE_BYTES:
-                        if not total_limit_reached:
-                            msg = (
-                                f"Total size limit ({MAX_TOTAL_SIZE_BYTES / 1_000_000:.0f} MB) "
-                                f"reached after {len(fetched_files)} files. "
-                                "Remaining files will be skipped."
-                            )
-                            logger.warning(msg)
-                            warnings.append(msg)
-                            total_limit_reached = True
-                        skipped_files.append(SkippedFile(
-                            path=result.path,
-                            reason="total size limit reached",
-                            size_bytes=result.size_bytes,
-                        ))
-                    else:
-                        fetched_files.append(result)
-                        total_bytes_fetched += result.size_bytes
+                else:
+                    downloaded.append(result)
+                    total_bytes_fetched += result.size_bytes
+
+    # Total size guard.  Applied in path order, not in the order downloads happened to
+    # finish, so the same commit always keeps the same files (and the same manifest order).
+    total_bytes_fetched = 0
+    for result in sorted(downloaded, key=lambda f: f.path):
+        if total_bytes_fetched + result.size_bytes > MAX_TOTAL_SIZE_BYTES:
+            if not total_limit_reached:
+                msg = (
+                    f"Total size limit ({MAX_TOTAL_SIZE_BYTES / 1_000_000:.0f} MB) "
+                    f"reached after {len(fetched_files)} files. "
+                    "Remaining files will be skipped."
+                )
+                logger.warning(msg)
+                warnings.append(msg)
+                total_limit_reached = True
+            skipped_files.append(SkippedFile(
+                path=result.path, reason="total size limit reached", size_bytes=result.size_bytes,
+            ))
+        else:
+            fetched_files.append(result)
+            total_bytes_fetched += result.size_bytes
+    skipped_files.sort(key=lambda s: s.path)
 
     # -----------------------------------------------------------------------
     # Step 5: Language detection
@@ -364,6 +392,14 @@ def fetch_repository(
         fetch_timestamp=fetch_timestamp,
         errors=errors,
         warnings=warnings,
+        snapshot=Snapshot(
+            status="pinned" if commit_sha else "unpinned",
+            url=f"https://github.com/{owner}/{repo_name}", owner=owner, name=repo_name,
+            requested_ref=branch, default_branch=metadata.get("default_branch"),
+            commit_sha=commit_sha, tree_sha=tree_sha, tree_truncated=tree_truncated,
+            files_verified=len(fetched_files),            # an unverified download raises and is skipped
+            ingested_at=fetch_timestamp, reason=unpinned_reason,
+        ),
     )
 
 
@@ -426,8 +462,8 @@ def _fetch_file_safe(
         client:  GitHub client.
         repo:    Repository object.
         path:    File path within the repo.
-        branch:  Branch to read from.
-        sha:     Expected SHA (logged for audit trail).
+        branch:  Commit SHA (or, for an unpinned snapshot, branch) to read from.
+        sha:     Blob SHA the downloaded bytes must hash to.
         errors:  Mutable error list to append non-fatal error messages to.
 
     Returns:
@@ -435,7 +471,7 @@ def _fetch_file_safe(
     """
     logger.debug("Fetching %r (sha=%s).", path, sha[:8])
     try:
-        return client.get_file_content(repo, path, branch)
+        return client.get_file_content(repo, path, branch, expected_sha=sha)
     except GitHubClientError as exc:
         msg = f"Failed to fetch {path!r}: {exc}"
         logger.error(msg)
