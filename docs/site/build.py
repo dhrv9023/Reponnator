@@ -11,12 +11,14 @@ import ast
 import html
 import json
 import re
+import sys
 from pathlib import Path
 
 from markdown_it import MarkdownIt
 
 HERE = Path(__file__).parent
 ROOT = HERE.parent.parent
+CAREER = "--without-career" not in sys.argv          # leaves out the section made from career.md
 GROUPS = {1: "Start", 4: "How it works", 8: "Reference", 13: "Results and history", 16: "Practical"}
 
 MAP = """<figure class="map"><ol>
@@ -176,22 +178,24 @@ def deeper(page: str) -> str:
     return re.sub(r"<(/?)h([23])>", lambda m: f"<{m[1]}h{int(m[2]) + 1}>", page)
 
 
-def quiz(page: str) -> str:
-    """The answers of the self-test open one at a time."""
-    head, test = page.split("<h3>Test yourself</h3>")
+def quiz(page: str, title: str) -> str:
+    """The answers below this heading open one at a time."""
+    head, test = page.split(f"<h3>{title}</h3>")
     test, rest = test.split("<h3>", 1)
     test = re.sub(r"<li><strong>(.*?)</strong>\s*(.*?)</li>", r"<li><details><summary>\1</summary><p>\2</p></details></li>", test, flags=re.S)
-    return f"{head}<h3>Test yourself</h3>{test.replace('<ol>', '<ol class=\"quiz\">')}<h3>{rest}"
+    return f"{head}<h3>{title}</h3>{test.replace('<ol>', '<ol class=\"quiz\">')}<h3>{rest}"
 
 
 def build() -> str:
-    explain = f'<section id="explain" data-title="Explain it"><h2>Explain it, so that anybody understands</h2>{quiz(deeper(render(load("EXPLAIN_IT.md"))))}</section>'
+    explain = f'<section id="explain" data-title="Explain it"><h2>Explain it, so that anybody understands</h2>{quiz(deeper(render(load("EXPLAIN_IT.md"))), "Test yourself")}</section>'
     story = f'<section id="story" data-title="The full story"><h2>The full story: from the first idea to version 1.0</h2>{deeper(render(load("THE_FULL_STORY.md")))}</section>'
+    career = quiz(quiz(deeper(render(load("site/career.md"))), "Questions for an AI engineer"), "Questions for AI infrastructure") if CAREER else ""
+    career = career and f'<section id="career" data-title="Resume and interviews"><h2>Resume and interviews</h2>{career}</section>'
     guide = render("## " + load("COMPLETE_GUIDE.md").split("\n## ", 1)[1])                 # its introduction is in the template
     guide = re.sub(r"<h2>(\d+)\. (.*?)</h2>", lambda m: f'</section><section id="s{m[1]}" data-title="{html.escape(re.sub("<[^>]+>", "", m[2]))}"><h2><i>{m[1]}</i>{m[2]}</h2>', guide)
     guide = guide.replace("</section>", "", 1) + "</section>"
     before, after = guide.split('<section id="s16"')
-    page = f'{explain}{before}{story}<section id="s16"{after}{code_reference()}'
+    page = f'{explain}{before}{story}<section id="s16"{after}{code_reference()}{career}'
 
     used = set()
 
@@ -212,13 +216,15 @@ def build() -> str:
     nav = []
     for name, title, body in re.findall(r'<section id="([^"]+)" data-title="([^"]*)">(.*?)</section>', page, flags=re.S):
         number = name[1:] if re.fullmatch(r"s\d+", name) else ""
-        group = GROUPS.get(int(number)) if number else {"explain": "Begin here", "story": None, "code": "The code"}[name]
+        group = GROUPS.get(int(number)) if number else {"explain": "Begin here", "story": None, "code": "The code", "career": "For applications"}[name]
         if group:
             nav.append(f'<li class="group">{group}</li>')
         parts = "".join(f'<li><a href="#{i}">{re.sub("<[^>]+>", "", t)}</a></li>' for i, t in re.findall(r'<h3 id="([^"]+)"><a [^>]*>(.*?)</a></h3>', body))
         nav.append(f'<li><a href="#{name}"><i>{number}</i>{title}</a>{f"<ol>{parts}</ol>" if parts else ""}</li>')
     trace = json.dumps(json.loads((HERE / "trace.json").read_text(encoding="utf-8")), ensure_ascii=False).replace("</", "<\\/")
     result = (HERE / "template.html").read_text(encoding="utf-8")
+    if not CAREER:
+        result = re.sub(r"\s*<li><a href=\"#career\">.*?</li>", "", result)
     for key, value in {"NAV": "".join(nav), "BODY": page, "TRACE": trace}.items():
         result = result.replace(f"@@{key}@@", value)
     ids = re.findall(r'\sid="([^"]+)"', result)
