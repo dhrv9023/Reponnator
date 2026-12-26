@@ -1,0 +1,200 @@
+{
+ "repository": "pallets/itsdangerous (tests/fixtures snapshot)",
+ "chunks": 200,
+ "questions": 5,
+ "question_set": "eval/golden.jsonl",
+ "top_n": 10,
+ "repeats": 2,
+ "model": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+ "questions_with_no_positive_score": [],
+ "variants": {
+  "corrected, reranker on": {
+   "recall@5": 0.35,
+   "recall@10": 0.6167,
+   "mrr@10": 0.5286,
+   "ndcg@5": 0.3507,
+   "precision@5": 0.24,
+   "unstable_questions": [],
+   "latency_ms_median": 671.7,
+   "latency_ms_p95": 767.4,
+   "per_question": {
+    "q001": {
+     "recall@5": 0.0,
+     "recall@10": 0.0,
+     "mrr@10": 0.0,
+     "ndcg@5": 0.0,
+     "precision@5": 0.0
+    },
+    "q002": {
+     "recall@5": 0.75,
+     "recall@10": 0.75,
+     "mrr@10": 1.0,
+     "ndcg@5": 0.75369761125927,
+     "precision@5": 0.6
+    },
+    "q003": {
+     "recall@5": 0.0,
+     "recall@10": 1.0,
+     "mrr@10": 0.14285714285714285,
+     "ndcg@5": 0.0,
+     "precision@5": 0.0
+    },
+    "q004": {
+     "recall@5": 0.3333333333333333,
+     "recall@10": 0.3333333333333333,
+     "mrr@10": 0.5,
+     "ndcg@5": 0.2960819109658652,
+     "precision@5": 0.2
+    },
+    "q005": {
+     "recall@5": 0.6666666666666666,
+     "recall@10": 1.0,
+     "mrr@10": 1.0,
+     "ndcg@5": 0.7039180890341347,
+     "precision@5": 0.4
+    }
+   }
+  },
+  "corrected, reranker off": {
+   "recall@5": 0.55,
+   "recall@10": 0.6667,
+   "mrr@10": 0.8,
+   "ndcg@5": 0.5765,
+   "precision@5": 0.28,
+   "unstable_questions": [],
+   "latency_ms_median": 21.7,
+   "latency_ms_p95": 25.7,
+   "per_question": {
+    "q001": {
+     "recall@5": 0.0,
+     "recall@10": 0.0,
+     "mrr@10": 0.0,
+     "ndcg@5": 0.0,
+     "precision@5": 0.0
+    },
+    "q002": {
+     "recall@5": 0.75,
+     "recall@10": 1.0,
+     "mrr@10": 1.0,
+     "ndcg@5": 0.7095272044910244,
+     "precision@5": 0.6
+    },
+    "q003": {
+     "recall@5": 1.0,
+     "recall@10": 1.0,
+     "mrr@10": 1.0,
+     "ndcg@5": 1.0,
+     "precision@5": 0.2
+    },
+    "q004": {
+     "recall@5": 0.3333333333333333,
+     "recall@10": 0.3333333333333333,
+     "mrr@10": 1.0,
+     "ndcg@5": 0.46927872602275644,
+     "precision@5": 0.2
+    },
+    "q005": {
+     "recall@5": 0.6666666666666666,
+     "recall@10": 1.0,
+     "mrr@10": 1.0,
+     "ndcg@5": 0.7039180890341347,
+     "precision@5": 0.4
+    }
+   }
+  },
+  "corrected, reranker on, no MMR": {
+   "recall@5": 0.6667,
+   "recall@10": 0.6667,
+   "mrr@10": 0.49,
+   "ndcg@5": 0.4846,
+   "precision@5": 0.36,
+   "unstable_questions": [],
+   "latency_ms_median": 615.3,
+   "latency_ms_p95": 687.4,
+   "per_question": {
+    "q001": {
+     "recall@5": 0.0,
+     "recall@10": 0.0,
+     "mrr@10": 0.0,
+     "ndcg@5": 0.0,
+     "precision@5": 0.0
+    },
+    "q002": {
+     "recall@5": 1.0,
+     "recall@10": 1.0,
+     "mrr@10": 1.0,
+     "ndcg@5": 0.9047172294870751,
+     "precision@5": 0.8
+    },
+    "q003": {
+     "recall@5": 1.0,
+     "recall@10": 1.0,
+     "mrr@10": 0.25,
+     "ndcg@5": 0.43067655807339306,
+     "precision@5": 0.2
+    },
+    "q004": {
+     "recall@5": 0.3333333333333333,
+     "recall@10": 0.3333333333333333,
+     "mrr@10": 0.2,
+     "ndcg@5": 0.18154179253735267,
+     "precision@5": 0.2
+    },
+    "q005": {
+     "recall@5": 1.0,
+     "recall@10": 1.0,
+     "mrr@10": 1.0,
+     "ndcg@5": 0.9060254355346823,
+     "precision@5": 0.6
+    }
+   }
+  },
+  "shipped default (off, no MMR)": {
+   "recall@5": 0.6167,
+   "recall@10": 0.6667,
+   "mrr@10": 0.8,
+   "ndcg@5": 0.6373,
+   "precision@5": 0.32,
+   "unstable_questions": [],
+   "latency_ms_median": 16.5,
+   "latency_ms_p95": 17.7,
+   "per_question": {
+    "q001": {
+     "recall@5": 0.0,
+     "recall@10": 0.0,
+     "mrr@10": 0.0,
+     "ndcg@5": 0.0,
+     "precision@5": 0.0
+    },
+    "q002": {
+     "recall@5": 0.75,
+     "recall@10": 1.0,
+     "mrr@10": 1.0,
+     "ndcg@5": 0.8318724637288826,
+     "precision@5": 0.6
+    },
+    "q003": {
+     "recall@5": 1.0,
+     "recall@10": 1.0,
+     "mrr@10": 1.0,
+     "ndcg@5": 1.0,
+     "precision@5": 0.2
+    },
+    "q004": {
+     "recall@5": 0.3333333333333333,
+     "recall@10": 0.3333333333333333,
+     "mrr@10": 1.0,
+     "ndcg@5": 0.46927872602275644,
+     "precision@5": 0.2
+    },
+    "q005": {
+     "recall@5": 1.0,
+     "recall@10": 1.0,
+     "mrr@10": 1.0,
+     "ndcg@5": 0.8854598815714874,
+     "precision@5": 0.6
+    }
+   }
+  }
+ }
+}

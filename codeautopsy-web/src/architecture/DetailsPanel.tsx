@@ -4,6 +4,7 @@
  * With a selection: what the node or arrow is, what it is connected to, and every piece of evidence for it, down to the source
  * lines. Without one: what this view claims, what it leaves out, and what the analysis could not establish.
  */
+import { navigate } from '../components/product/nav';
 import { useEffect, useState } from 'react';
 import { apiClient } from '../api/client';
 import { place, RELATION, STATE } from './constants';
@@ -55,6 +56,18 @@ function Overview({ view, onSelect }: Props) {
   );
 }
 
+/** The question that "Ask about this" sends: it names the selected thing and what kind of thing it is, so retrieval has something to find. */
+function askAbout(n: ViewNode): string {
+  switch (n.category) {
+    case 'entry': case 'interface': return `What happens when ${n.label} is called or started? Which files implement it?`;
+    case 'data': return `How does the code use ${n.label}? Which files read or write to it?`;
+    case 'external': case 'unknown_destination': case 'internal_endpoint': return `Where does the code send requests to ${n.label}, and what for?`;
+    case 'messaging': return `How is ${n.label} used for queues or background work?`;
+    case 'infrastructure': case 'automation': return `What does ${n.label} configure, and which files does it refer to?`;
+    default: return `What does ${n.label} do, and what depends on it?`;
+  }
+}
+
 function NodeDetails({ node: n, view, edges, onSelect, onToggle, onOpenFlow, found, repoKey, query }: Props & { node: ViewNode }) {
   const name = new Map(view.nodes.map((x) => [x.id, x.label]));
   const incoming = edges.filter((e) => e.target === n.id), outgoing = edges.filter((e) => e.source === n.id);
@@ -67,6 +80,7 @@ function NodeDetails({ node: n, view, edges, onSelect, onToggle, onOpenFlow, fou
       {found?.symbol && found.node === n.id && <p className="ar-found">Contains <b className="mono">{found.label}</b> <span>{found.kind}, {found.where}</span></p>}
       <p className="ar-strength"><b>{n.strength}</b>{n.resolution === 'inferred' && ': the classification is inferred'}</p>
       {n.expandable && <button type="button" className="ar-button" onClick={() => onToggle(n)}>{n.is_group ? 'Collapse' : n.category === 'symbol' ? 'Show its other calls' : 'Expand'}</button>}
+      <button type="button" className="ar-inline" onClick={() => navigate({ view: 'workspace', repo: repoKey, q: askAbout(n) })}>Ask about this</button>
       {n.description && <blockquote className="ar-quote">{n.description}<cite>Quoted from the package docstring</cite></blockquote>}
       {n.warnings.map((w) => <p key={w} className="ar-note warn">{w}</p>)}
       <dl className="ar-facts">{n.facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}</dl>

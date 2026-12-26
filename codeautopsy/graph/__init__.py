@@ -43,6 +43,33 @@ except ImportError:
     )
 
 
+def nearest_first(name: str, depth: int, callees, callers) -> list[str]:
+    """
+    What `name` calls and what calls it, up to `depth` steps in the same direction, the nearest first.
+
+    Callers of this keep only the first few names, so the order decides which code the model sees. It must
+    not come from a set: that order changes with every start of Python.
+    """
+    out: list[str] = []
+    seen = {name}
+    levels = [([name], callees, {name}), ([name], callers, {name})]
+    for _ in range(depth):
+        following = []
+        for level, step, visited in levels:
+            found = []
+            for node in level:
+                for other in step(node):
+                    if other not in visited:
+                        visited.add(other)
+                        found.append(other)
+                        if other not in seen:
+                            seen.add(other)
+                            out.append(other)
+            following.append((found, step, visited))
+        levels = following
+    return out
+
+
 class KnowledgeGraph:
     """
     In-memory directed call graph for a single repository.
@@ -185,35 +212,9 @@ class KnowledgeGraph:
             depth: BFS depth limit (default 2)
 
         Returns:
-            List of qualified names (excluding `name` itself)
+            List of qualified names (excluding `name` itself), nearest first
         """
-        if self.G is not None:
-            if not self.G.has_node(name):
-                return []
-            # Forward (callees)
-            forward = set(nx.bfs_tree(self.G, name, depth_limit=depth).nodes())
-            # Backward (callers) — reverse graph
-            backward = set(
-                nx.bfs_tree(self.G.reverse(copy=False), name, depth_limit=depth).nodes()
-            )
-            neighbors = (forward | backward) - {name}
-            return list(neighbors)
-
-        # Fallback: manual BFS on dict
-        visited: set[str] = set()
-        queue = [(name, 0)]
-        while queue:
-            node, d = queue.pop(0)
-            if node in visited or d > depth:
-                continue
-            visited.add(node)
-            if d < depth:
-                for nb in self._adj.get(node, {}).get("out", []):
-                    queue.append((nb, d + 1))
-                for nb in self._adj.get(node, {}).get("in", []):
-                    queue.append((nb, d + 1))
-        visited.discard(name)
-        return list(visited)
+        return nearest_first(name, depth, self.get_callees, self.get_callers)
 
     def get_entry_points(self) -> list[str]:
         """Return all functions marked as entry points."""

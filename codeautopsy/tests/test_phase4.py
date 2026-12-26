@@ -4,8 +4,8 @@ tests/test_phase4.py — Phase 4 Unit + Integration Tests
 Run unit tests:
     pytest tests/test_phase4.py -v
 
-Run integration tests (requires Phase 1-3 output for pallets/itsdangerous to exist):
-    pytest tests/test_phase4.py -v -m integration
+Run integration tests (self-contained: they build and index a small fixture repository, see tests/rag_fixtures.py):
+    pytest codeautopsy/tests/test_phase4.py -v -m integration
 """
 
 from __future__ import annotations
@@ -46,6 +46,8 @@ from rag.context_builder import ContextBuilder
 from rag.response_formatter import ResponseFormatter
 from rag.conversation import ConversationManager
 from rag.rag_pipeline import RAGPipeline
+from rag import cache_layer, faithfulness_guard, hybrid_retriever, rag_pipeline
+from tests import rag_fixtures
 
 
 # ---------------------------------------------------------------------------
@@ -548,33 +550,22 @@ class TestConversationManager:
 class TestRAGPipelineIntegration:
     @pytest.fixture(scope="class")
     def pipeline(self):
-        # We know pallets/itsdangerous is fully processed in DATA_DIR
-        # Owner: pallets, Repo: itsdangerous
-        pipe = RAGPipeline("pallets", "itsdangerous")
-        
-        # Capture the original generator
-        original_generate = pipe.llm_client.generate
-        
-        # Hybrid generator: prioritizes live generation, falls back to mock on failure/no package
-        def hybrid_generate(system_prompt, user_message, max_tokens=1000, temperature=0.1):
-            try:
-                return original_generate(system_prompt, user_message, max_tokens, temperature)
-            except Exception:
-                msg = user_message.lower()
-                if "signer class work" in msg:
-                    return "The Signer class provides methods to sign and verify signatures. It handles cryptographic signatures."
-                elif "what is the signer class" in msg:
-                    return "The Signer class handles cryptographic signing."
-                elif "what does it import" in msg:
-                    return "It imports hmac, hashlib, and time."
-                elif "quantum entanglement" in msg:
-                    return "I am not sure. I couldn't find any relevant code for quantum entanglement module in the repository."
-                elif "what calls" in msg:
-                    return "The Signer class is called by Serializer and other signing utilities."
-                return "General response."
-
-        pipe.llm_client.generate = hybrid_generate
-        return pipe
+        """The real pipeline over a small indexed fixture repository, with a fake LLM and no network."""
+        rag_fixtures.build_indexed_repo()
+        llm = rag_fixtures.FakeLLM()
+        with pytest.MonkeyPatch.context() as mp:
+            # Reranking models are optional downloads; the pipeline runs without them.
+            mp.setattr(hybrid_retriever, "_load_cross_encoder", lambda: None)
+            mp.setattr(hybrid_retriever, "_cross_encoder_available", False)
+            mp.setattr(faithfulness_guard, "_load_nli_model", lambda: None)
+            mp.setattr(faithfulness_guard, "_nli_available", False)
+            mp.setattr(QueryProcessor, "_setup_nltk", lambda self: None)
+            mp.setattr(rag_pipeline, "LLMClient", lambda: llm)
+            cache_layer._registry.clear()          # answers are cached per repository key across test modules
+            pipe = RAGPipeline(rag_fixtures.OWNER, rag_fixtures.NAME)
+            pipe.embedder.embed_query("warm up")   # load the local model before the network is closed
+            rag_fixtures.forbid_network(mp)
+            yield pipe
 
     def test_integration_basic_qa(self, pipeline):
         # Test 1 — Basic Q&A
@@ -582,7 +573,9 @@ class TestRAGPipelineIntegration:
         
         assert response.confidence in ["high", "medium", "low"]
         assert len(response.citations) > 0
-        assert any(c.file_path.endswith(".py") for c in response.citations)
+        assert any(c.file_path.endswith("signer.py") for c in response.citations)
+        # Retrieval must have put the real source code in front of the model
+        assert any("class Signer" in s + u or "def sign(" in s + u for s, u in pipeline.llm_client.calls)
         
         # Verify response matches topic
         answer_lower = response.answer.lower()
@@ -603,6 +596,7 @@ class TestRAGPipelineIntegration:
         # The query should have had pronoun substitution
         session = pipeline.conversation_manager.get_session(session_id)
         assert len(session.turns) == 2
+        assert (pipeline.repo_folder / "conversations").is_relative_to(DATA_DIR)
 
     def test_integration_low_confidence_handling(self, pipeline):
         # Test 3 — Low confidence handling for completely off-topic questions

@@ -268,6 +268,35 @@ class JobManager:
         logger.info("job_id=%s  phase=%s  repo=%s  → QUEUED", job_id, phase, repo_key)
         return job_id
 
+    async def claim_job(self, phase: str, repo_key: str) -> tuple[str, bool]:
+        """
+        Create a job unless one is active for this phase and repository.  Returns its id and whether it is new.
+
+        One SQL statement, because two requests that first check and then create both find nothing active, and
+        two jobs writing the same files make each other fail.  While a repository is being fetched, no other stage starts on it:
+        the fetch replaces the files that stage would read.
+        """
+        blocking = [phase] if phase == "ingest" else [phase, "ingest"]
+        slots = ", ".join("?" * len(blocking))
+        while True:
+            job_id = str(uuid.uuid4())
+            async with _db() as conn:
+                cursor = await conn.execute(
+                    f"""INSERT INTO jobs (job_id, phase, repo_key, status, progress_percent, created_at)
+                       SELECT ?, ?, ?, ?, 0, ?
+                       WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE phase IN ({slots}) AND repo_key=? AND status IN (?, ?))""",
+                    (job_id, phase, repo_key, JobStatus.QUEUED.value, datetime.now().isoformat(),
+                     *blocking, repo_key, JobStatus.QUEUED.value, JobStatus.RUNNING.value),
+                )
+                await conn.commit()
+            if cursor.rowcount:
+                logger.info("job_id=%s  phase=%s  repo=%s  → QUEUED", job_id, phase, repo_key)
+                return job_id, True
+            for name in blocking:
+                existing = await self.check_running_job(name, repo_key)
+                if existing:      # none: it ended just now, so try again
+                    return existing, False
+
     async def start_job(self, job_id: str) -> None:
         """
         Transition a job from QUEUED → RUNNING.
@@ -396,6 +425,21 @@ class JobManager:
         else:
             logger.error("job_id=%s  → FAILED  error=%r", job_id, error_message)
 
+    async def fail_interrupted_jobs(self) -> int:
+        """
+        Jobs run inside the server process, so one that is queued or running when the server starts will never
+        finish. Left as it is, it would block a new job for that repository and keep pollers waiting.
+        """
+        async with _db() as conn:
+            cursor = await conn.execute(
+                "UPDATE jobs SET status=?, completed_at=?, error=? WHERE status IN (?, ?)",
+                (JobStatus.FAILED.value, datetime.now().isoformat(),
+                 "Interrupted: the server restarted before this job finished. Start it again.",
+                 JobStatus.QUEUED.value, JobStatus.RUNNING.value),
+            )
+            await conn.commit()
+        return cursor.rowcount
+
     # ------------------------------------------------------------------
     # Read operations
     # ------------------------------------------------------------------
@@ -488,6 +532,16 @@ class JobManager:
             ) as cursor:
                 row = await cursor.fetchone()
 
+        return row[0] if row else None
+
+    async def active_job(self, repo_key: str, other_than: str = "") -> Optional[str]:
+        """The id of a queued or running job of any phase for this repository, or ``None``."""
+        async with _db() as conn:
+            async with conn.execute(
+                "SELECT job_id FROM jobs WHERE repo_key=? AND job_id<>? AND status IN (?, ?) LIMIT 1",
+                (repo_key, other_than, JobStatus.QUEUED.value, JobStatus.RUNNING.value),
+            ) as cursor:
+                row = await cursor.fetchone()
         return row[0] if row else None
 
     # ------------------------------------------------------------------

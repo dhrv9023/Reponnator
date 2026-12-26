@@ -25,4 +25,6 @@ export default tseslint.config(
       ],
     },
   },
+  // the homepage is kept exactly as it is, so its background animation is not edited for a style rule
+  { files: ['src/components/VideoBackground.tsx'], rules: { 'prefer-const': 'off' } },
 )

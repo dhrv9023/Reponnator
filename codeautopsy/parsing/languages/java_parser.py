@@ -33,9 +33,9 @@ class JavaParser(BaseParser):
                 if name_n:
                     fns.append(self._build_java_method(node, self.get_node_text(name_n, source_bytes), source_bytes, file_path))
 
-        # Constructor declarations
+        # Constructor declarations; a record can have a compact one, without parameters
         for node, cap in self._safe_query(
-            "(constructor_declaration name: (identifier) @name) @ctor", tree.root_node
+            "[(constructor_declaration) (compact_constructor_declaration)] @ctor", tree.root_node
         ):
             if cap == "ctor":
                 name_n = node.child_by_field_name("name")
@@ -49,9 +49,9 @@ class JavaParser(BaseParser):
     def extract_classes(self, tree, source_bytes: bytes, file_path: str) -> list[ParsedClass]:
         classes: list[ParsedClass] = []
 
-        # Classes
+        # Classes, records and enums
         for node, cap in self._safe_query(
-            "(class_declaration name: (identifier) @name) @class", tree.root_node
+            "[(class_declaration) (record_declaration) (enum_declaration)] @class", tree.root_node
         ):
             if cap == "class":
                 name_n = node.child_by_field_name("name")
@@ -60,7 +60,7 @@ class JavaParser(BaseParser):
                 name = self.get_node_text(name_n, source_bytes)
                 src = self.get_node_text(node, source_bytes)
                 superclass = node.child_by_field_name("superclass")
-                bases = [self.get_node_text(superclass, source_bytes)] if superclass else []
+                bases = [self.get_node_text(superclass, source_bytes).removeprefix("extends").strip()] if superclass else []
                 ifaces = node.child_by_field_name("interfaces")
                 iface_list: list[str] = []
                 if ifaces:
@@ -76,7 +76,7 @@ class JavaParser(BaseParser):
                     docstring=self.get_docstring(node, source_bytes),
                     base_classes=bases, implemented_interfaces=iface_list,
                     is_abstract="abstract" in src[:src.index("{") if "{" in src else 50],
-                    decorators=decorators,
+                    decorators=decorators + [k for k in ("record", "enum") if node.type == f"{k}_declaration"],
                 ))
 
         # Interfaces
@@ -148,7 +148,7 @@ class JavaParser(BaseParser):
     def _find_parent_class_java(self, node, source_bytes: bytes):
         n = node.parent
         while n:
-            if n.type == "class_declaration":
+            if n.type in ("class_declaration", "record_declaration", "enum_declaration", "interface_declaration"):
                 name_n = n.child_by_field_name("name")
                 return self.get_node_text(name_n, source_bytes) if name_n else None
             n = n.parent

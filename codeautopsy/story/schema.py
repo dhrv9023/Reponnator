@@ -25,7 +25,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 STORY_SCHEMA_VERSION = 2
-FACTS_VERSION = 1
+FACTS_VERSION = 2
 PROMPT_VERSION = "5.1"          # 5.1: claim types listed explicitly; fact kinds are not claim types
 
 FactKind = Literal["documented", "observed", "discrepancy", "gap"]
@@ -50,9 +50,10 @@ class _Model(BaseModel):
 
 
 class ViewRef(_Model):
-    """A place in the architecture views: ``?view=architecture&arch=<view>&node=<node>`` (``entry`` for the flow view)."""
+    """A place in the architecture views: ``?view=architecture&arch=<view>&node=<node>`` (``edge`` for a relationship, ``entry`` for the flow view)."""
     view: Literal["components", "context", "flow", "deployment"]
     node: Optional[str] = None
+    edge: Optional[str] = None
     entry: Optional[str] = None
     expanded: list[str] = Field(default_factory=list)   # what must be open for the node to be visible (as architecture search gives it)
     label: str
@@ -85,6 +86,8 @@ class Fact(_Model):
     terms: list[str] = Field(default_factory=list)   # technology and entity names this fact allows a claim to use
     references: list[str] = Field(min_length=1)
     entities: list[str] = Field(default_factory=list)   # blueprint entity ids (cmp:, db:, svc:, ep_, ...)
+    counts: dict[str, int] = Field(default_factory=dict)         # values the sentence states, as data: {"deps_imported": 4, ...} (story/structured.py)
+    names: dict[str, list[str]] = Field(default_factory=dict)    # name lists the sentence summarises: {"declared_only": [...], "used": [...]}
     views: list[ViewRef] = Field(default_factory=list)
 
 
@@ -145,6 +148,7 @@ class Generation(_Model):
     mode: Literal["model", "facts_only"]
     provider: Optional[str] = None
     model: Optional[str] = None
+    fixture: bool = False                            # written by a test stand-in, not by a language model
     prompt_version: str = PROMPT_VERSION
     facts_version: int = FACTS_VERSION
     started_at: str

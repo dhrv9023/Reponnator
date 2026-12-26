@@ -9,7 +9,7 @@ preprocessor macros, and entry point detection.
 
 from __future__ import annotations
 
-from pathlib import PurePosixPath
+import re
 
 from parsing import ParsedClass, ParsedFunction, ParsedImport, ParsedParameter
 from parsing.base_parser import BaseParser
@@ -24,6 +24,18 @@ _C_EXTENSIONS   = frozenset({".c", ".h"})
 
 # Known third-party C/C++ library prefix indicators
 _KNOWN_THIRD_PARTY_PREFIXES = ("boost/", "gtest/", "eigen/", "opencv/", "qt")
+
+
+# A ".h" file can be C or C++.  These do not occur in C, outside comments and strings.
+_ONLY_CPP = re.compile(r"^\s*(?:class\s+\w+[^;{]*\{|namespace\b[^;{]*\{|template\s*<|using\s+\w|(?:public|private|protected)\s*:)", re.M)
+_NOT_CODE = re.compile(r"/\*.*?\*/|//[^\n]*|\"(?:\\.|[^\"\\\n])*\"", re.S)
+
+
+def _plain(name: str) -> str:
+    """A name without its template arguments: "Stack<T>::push" is "Stack::push"."""
+    while (shorter := re.sub(r"<[^<>]*>", "", name)) != name:
+        name = shorter
+    return re.sub(r"\s+", "", name)
 
 
 class CppParser(BaseParser):
@@ -41,6 +53,13 @@ class CppParser(BaseParser):
             self.language_name  = "cpp"
             self.language_label = "C++"
 
+        self._as_cpp = CppParser(".hpp") if ext == ".h" else None
+
+    def parse_file(self, file_path: str, source_code: str):
+        if self._as_cpp and _ONLY_CPP.search(_NOT_CODE.sub(" ", source_code)):
+            return self._as_cpp.parse_file(file_path, source_code)
+        return super().parse_file(file_path, source_code)
+
     def extract_functions(self, tree, source_bytes: bytes, file_path: str) -> list[ParsedFunction]:
         fns: list[ParsedFunction] = []
 
@@ -50,17 +69,10 @@ class CppParser(BaseParser):
             if cap != "func":
                 continue
             try:
-                # Extract function name from declarator
-                name = self._extract_func_name(node, source_bytes)
+                parent_class, name = self._qualified_name(node, source_bytes)
                 if not name:
                     continue
                 src = self.get_node_text(node, source_bytes)
-                parent_class = self._find_class_scope(name)
-                if "::" in name:
-                    parts = name.split("::")
-                    parent_class = parts[-2] if len(parts) >= 2 else None
-                    name = parts[-1]
-
                 qualified = f"{parent_class}.{name}" if parent_class else name
                 is_private = self._check_access_private(node, source_bytes)
 
@@ -83,31 +95,23 @@ class CppParser(BaseParser):
     def extract_classes(self, tree, source_bytes: bytes, file_path: str) -> list[ParsedClass]:
         classes: list[ParsedClass] = []
 
-        for type_kw in ("class_specifier", "struct_specifier"):
-            for node, cap in self._safe_query(f"({type_kw} name: (type_identifier) @name) @type", tree.root_node):
-                if cap == "type":
-                    name_n = node.child_by_field_name("name")
-                    if not name_n:
-                        continue
-                    name = self.get_node_text(name_n, source_bytes)
-                    # Base classes
-                    bases: list[str] = []
-                    base_clause = node.child_by_field_name("base_clause")
-                    if base_clause:
-                        for ch in base_clause.named_children:
-                            if ch.type == "base_class_clause":
-                                for sub in ch.named_children:
-                                    if sub.type == "type_identifier":
-                                        bases.append(self.get_node_text(sub, source_bytes))
-                    src_text = self.get_node_text(node, source_bytes)
-                    is_abstract = "= 0" in src_text
-                    classes.append(ParsedClass(
-                        name=name, qualified_name=name, file_path=file_path,
-                        start_line=node.start_point[0] + 1,
-                        end_line=node.end_point[0] + 1,
-                        base_classes=bases,
-                        is_abstract=is_abstract,
-                    ))
+        kinds = ("struct_specifier",) if self.language_name == "c" else ("class_specifier", "struct_specifier")      # C has no classes to ask for
+        for node, _ in (found for kind in kinds for found in self._safe_query(f"({kind}) @type", tree.root_node)):
+            name = self._class_name(node, source_bytes)
+            body = node.child_by_field_name("body")
+            if not name or body is None:                 # "struct stat s;" uses a type, it does not define one
+                continue
+            bases = [_plain(self.get_node_text(base, source_bytes))
+                     for clause in node.children if clause.type == "base_class_clause"
+                     for base in clause.named_children if base.type in ("type_identifier", "qualified_identifier", "template_type")]
+            methods = [f"{name}.{self._qualified_name(m, source_bytes)[1]}" for m in self._members(body) if m.type == "function_definition"]
+            classes.append(ParsedClass(
+                name=name, qualified_name=name, file_path=file_path,
+                start_line=node.start_point[0] + 1,
+                end_line=node.end_point[0] + 1,
+                base_classes=bases, methods=[m for m in methods if not m.endswith(".")],
+                is_abstract=bool(re.search(r"\)[\w\s]*=\s*0\s*;", self.get_node_text(node, source_bytes))),
+            ))
 
         return classes
 
@@ -150,42 +154,56 @@ class CppParser(BaseParser):
         src = source_bytes.decode("utf-8", errors="replace")
         return "int main(" in src
 
-    def _extract_func_name(self, node, source_bytes: bytes) -> str:
-        """Extract the function name from a function_definition node."""
-        declarator = node.child_by_field_name("declarator")
-        if declarator is None:
-            return ""
-        # Walk into nested declarators to find the identifier
-        return self._find_identifier_in_declarator(declarator, source_bytes)
+    # A declarator wraps the name in what the function returns: "T* top() const" is pointer > function > name.
+    _WRAPPERS = ("function_declarator", "pointer_declarator", "reference_declarator", "parenthesized_declarator", "attributed_declarator")
 
-    def _find_identifier_in_declarator(self, node, source_bytes: bytes) -> str:
-        """Recursively find the deepest identifier in a declarator chain."""
-        if node.type == "identifier":
-            return self.get_node_text(node, source_bytes)
-        if node.type == "qualified_identifier":
-            return self.get_node_text(node, source_bytes)
-        if node.type == "destructor_name":
-            return self.get_node_text(node, source_bytes)
-        for child in node.named_children:
-            result = self._find_identifier_in_declarator(child, source_bytes)
-            if result:
-                return result
-        return ""
+    def _qualified_name(self, node, source_bytes: bytes) -> tuple[str | None, str]:
+        """(class, name) of a function_definition; the class is the one written before "::", or the one around it."""
+        at = node.child_by_field_name("declarator")
+        while at is not None and at.type in self._WRAPPERS:
+            at = at.child_by_field_name("declarator") or next((c for c in at.named_children if c.type.endswith(("declarator", "identifier", "_name", "operator_cast"))), None)
+        if at is None:
+            return None, ""
+        if at.type == "operator_cast":
+            to = at.child_by_field_name("type")
+            name = f"operator {self.get_node_text(to, source_bytes)}" if to else ""
+        elif at.type in ("identifier", "field_identifier", "qualified_identifier", "destructor_name", "operator_name", "template_function", "template_method"):
+            name = _plain(self.get_node_text(at, source_bytes)) if at.type != "operator_name" else self.get_node_text(at, source_bytes)
+        else:
+            return None, ""
+        if "::" in name:
+            scope, name = name.rsplit("::", 1)
+            return scope.rsplit("::", 1)[-1] or None, name
+        return self._enclosing_class(node, source_bytes), name
 
-    def _find_class_scope(self, func_name: str) -> str | None:
-        """For C++ scoped names like MyClass::method, extract the class."""
-        if "::" in func_name:
-            return func_name.rsplit("::", 1)[0]
-        return None
+    def _class_name(self, node, source_bytes: bytes) -> str:
+        name = node.child_by_field_name("name")
+        return _plain(self.get_node_text(name, source_bytes)).rsplit("::", 1)[-1] if name else ""
 
-    def _check_access_private(self, node, source_bytes: bytes) -> bool:
-        """Heuristic: walk up to find if inside private: section."""
+    def _enclosing_class(self, node, source_bytes: bytes) -> str | None:
         n = node.parent
         while n:
             if n.type in ("class_specifier", "struct_specifier"):
-                return False  # give up at class boundary
-            if n.type == "access_specifier":
-                text = self.get_node_text(n, source_bytes).strip().lower()
-                return text.startswith("private")
+                return self._class_name(n, source_bytes) or None
             n = n.parent
-        return False
+        return None
+
+    @staticmethod
+    def _members(body):
+        """The members of a class body, looking through "template <...>"."""
+        for child in body.named_children:
+            yield from ([c for c in child.named_children] if child.type == "template_declaration" else [child])
+
+    def _check_access_private(self, node, source_bytes: bytes) -> bool:
+        """Private by the last "private:" or "public:" above it in the class, or by default in a class."""
+        while node.parent and node.parent.type == "template_declaration":
+            node = node.parent
+        body = node.parent
+        if body is None or body.type != "field_declaration_list":
+            return False
+        at = node.prev_sibling
+        while at:
+            if at.type == "access_specifier":
+                return self.get_node_text(at, source_bytes).strip().startswith("private")
+            at = at.prev_sibling
+        return body.parent is not None and body.parent.type == "class_specifier"

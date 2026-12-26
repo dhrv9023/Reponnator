@@ -3,8 +3,8 @@
  * 
  * Phase 8: Connects React frontend directly to FastAPI REST gateway.
  *
- * All backend calls go through `apiClient`. `API_BASE` is hard-coded to http://localhost:8000/api
- * (no environment override), so a deployed frontend needs this constant changed.
+ * All backend calls go through `apiClient`. `API_BASE` is http://localhost:8000/api unless `VITE_API_BASE` is set at build time;
+ * the Docker image sets it to /api, which nginx forwards to the backend.
  * Long-running operations (ingest/parse/chunk/diagram/story) return a `JobResponse`; callers poll
  * `apiClient.pollJob(jobId)` (see hooks/useJobPoller.ts) instead of waiting on the request.
  */
@@ -12,7 +12,39 @@
 import type { ArchitectureView, Evidence, Excerpt, SearchHit, ViewQuery } from "../architecture/types";
 import type { StoryEnvelope } from "../components/Story/types";
 
-const API_BASE = "http://localhost:8000/api";
+const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:8000/api";
+
+export interface Link { file: string; start_line: number | null; end_line: number | null; url: string | null }
+export interface Technology {
+  name: string; version: string | null; category: string; level: string; status: string; rank: number; meaning: string; note: string | null; where: Link[]; evidence_ids: string[]; evidence_total: number; strength: string;
+}
+export interface StructureNode {
+  id: string; name: string; path: string; depth: number; kind: string; type: string; responsibility: string | null; traits: string[]; files: number; symbols: number;
+  key_files: { path: string; role: string }[]; systems: string[]; depends_on: { id: string; name: string; resolution: string }[]; why: string; evidence_ids: string[]; strength: string; resolution: string; warnings: string[]; link: Link | null;
+}
+export interface CorePreview { path: string; language: string; what: string; why: string; tier: number; resolution: string; strength: string; link: Link; role: string }
+export interface Observation { id: string; title: string; detail: string; evidence_ids: string[]; tab: 'overview' | 'flow' | 'files' | 'explorer' }
+export interface ArchOverview {
+  intro: { repo: string; summary: string; commit_sha: string | null; pinned: boolean; url: string; languages: { name: string; files: number }[]; counts: Record<string, number>; status: string; status_reasons: string[]; warning: string | null; summary_note: string; readme: { text: string; source: Link } | null };
+  technologies: { items: Technology[]; other_dependencies: { name: string; level: string; status: string }[]; other_dependencies_total: number; rules: string };
+  structure: { nodes: StructureNode[]; omitted: number; total_components: number; note: string };
+  core_files: { preview: CorePreview[]; total: number };
+  observations: Observation[];
+}
+export interface FileRole { role: string; label: string; why: string[]; resolution: string; evidence_ids: string[]; evidence_total: number }
+export interface KeyFile {
+  path: string; language: string; component: string; component_id: string; kind: string; tier: number; tier_label: string; is_script: boolean; resolution: string; strength: string; what: string; why: string;
+  roles: FileRole[]; symbols: number; link: Link;
+}
+export interface KeyFiles {
+  total: number; matched: number; without_role: number; offset: number; files: KeyFile[]; facets: { role: string; label: string; tier: number; count: number }[]; tiers: Record<string, string>; test_files: number; not_assigned: string;
+}
+export interface FileNeighbour { path: string; types: Record<string, number>; established: number; inferred: number }
+export interface FileDetail {
+  path: string; language: string; context: string; kind: string; link: Link; row: KeyFile | null; symbols: { name: string; kind: string; source: Link }[]; symbols_total: number;
+  excerpt: { first_line: number; lines: string[]; total_lines: number; truncated: boolean } | null; outgoing: FileNeighbour[]; incoming: FileNeighbour[]; systems: string[]; related: string[];
+  evidence: { id: string; rule: string; meaning: string | null; provenance: string; strength: string; source: Link | null }[]; not_a_role: string;
+}
 
 export interface JobResponse {
   job_id: string;
@@ -88,6 +120,29 @@ export interface Citation {
   line_start: number | null;
   line_end: number | null;
   snippet: string | null;
+  symbol?: string | null;
+  chunk_id?: string | null;
+  commit_sha?: string | null;
+  source_url?: string | null;
+  /** the answer names this file or symbol; otherwise search found it and it only shares words with the answer */
+  named?: boolean;
+}
+
+/** Lines of one ingested file. Secrets are masked by the backend. */
+export interface SourceWindow { path: string; language: string; commit_sha: string | null; source_url: string | null; first_line: number; lines: string[]; total_lines: number }
+
+/** The repository Overview (architecture/brief.py). `basis`: a rule found it, the README says it, or a convention suggests it. */
+export type Basis = 'established' | 'documented' | 'inferred';
+export interface StackItem { name: string; basis: string; source: Link | null }
+export interface Brief {
+  repo: string; url: string; commit_sha: string | null; pinned: boolean;
+  about: { description: string | null; readme: { text: string; source: Link } | null; code: string | null };
+  stack: { groups: { title: string; items: StackItem[] }[]; more: StackItem[] };
+  files: { path: string; role: string; why: string; basis: Basis; source: Link }[];
+  how: { steps: { title: string; text: string; basis: Basis; sources: Link[] }[]; trace: { steps: { label: string; kind: 'route' | 'function' | 'store'; source: Link | null }[]; verb: string } | null };
+  structure: { path: string; depth: number; files: number; note: string | null }[];
+  questions: string[];
+  limits: string[];
 }
 
 export interface QAResponse {
@@ -96,12 +151,28 @@ export interface QAResponse {
   session_id: string;
   tokens_used: number;
   confidence: "high" | "medium" | "low";
+  /** evidence_only: no model answered, so only the places found are returned. clarify: the answer asks what the question refers to. */
+  mode?: "answer" | "insufficient" | "evidence_only" | "clarify";
+  /** evidence_only: why no model answered */
+  reason?: "timeout" | "model_missing" | "model_unavailable" | "key_missing" | "key_refused" | "quota" | "busy" | "bad_answer" | null;
 }
 
-/** A backend answer other than 2xx. `status` lets a screen offer the right next step. */
+/** A backend answer other than 2xx. `status` lets a screen offer the right next step. `cloudModel` (428): agree to it first; nothing was sent. */
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public cloudModel?: string) { super(message); }
 }
+
+/** A failed request with the backend's message and status. */
+async function fail(res: Response): Promise<ApiError> {
+  const cloud = res.status === 428 ? await res.clone().json().then((b) => b.cloud_model as string, () => undefined) : undefined;
+  return new ApiError(res.status, await getErrorMessage(res), cloud);
+}
+
+/** The cloud model the reader agreed to use, in this browser tab only. Another model asks again. */
+const CONSENT = 'codeautopsy:cloud-consent';
+let agreed: string | undefined;
+export const agreeToCloud = (model: string) => { agreed = model; try { sessionStorage.setItem(CONSENT, model); } catch { /* kept until the page closes */ } };
+const cloudConsent = () => { try { return sessionStorage.getItem(CONSENT) ?? agreed; } catch { return agreed; } };
 
 /** GET with errors that keep their status code. Network failures stay plain errors. */
 async function get<T>(path: string): Promise<T> {
@@ -133,6 +204,29 @@ export const apiClient = {
   getArchitectureSource: (repoKey: string, evidence: string) =>
     get<Excerpt>(`/architecture/${encodeURIComponent(repoKey)}/source?${new URLSearchParams({ evidence })}`),
 
+  getBrief: (repoKey: string) => get<Brief>(`/architecture/${encodeURIComponent(repoKey)}/brief`),
+
+  getSource: (repoKey: string, path: string, start?: number | null, end?: number | null) => {
+    const p = new URLSearchParams({ path });
+    if (start) p.set('start', String(start));
+    if (end) p.set('end', String(end));
+    return get<SourceWindow>(`/repos/${encodeURIComponent(repoKey)}/source?${p}`);
+  },
+
+  getArchOverview: (repoKey: string) => get<ArchOverview>(`/architecture/${encodeURIComponent(repoKey)}/overview`),
+  getKeyFiles: (repoKey: string, o: { q?: string; role?: string; sort?: string; offset?: number; limit?: number; everything?: boolean; tests?: boolean }) => {
+    const p = new URLSearchParams();
+    if (o.q) p.set('q', o.q);
+    if (o.role) p.set('role', o.role);
+    if (o.sort) p.set('sort', o.sort);
+    if (o.offset) p.set('offset', String(o.offset));
+    if (o.limit) p.set('limit', String(o.limit));
+    if (o.everything) p.set('everything', 'true');
+    if (o.tests) p.set('tests', 'true');
+    return get<KeyFiles>(`/architecture/${encodeURIComponent(repoKey)}/key-files?${p}`);
+  },
+  getArchFile: (repoKey: string, path: string) => get<FileDetail>(`/architecture/${encodeURIComponent(repoKey)}/file?${new URLSearchParams({ path })}`),
+
   searchArchitecture: (repoKey: string, q: string) =>
     get<{ hits: SearchHit[] }>(`/architecture/${encodeURIComponent(repoKey)}/search?${new URLSearchParams({ q })}`),
 
@@ -143,7 +237,7 @@ export const apiClient = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ github_url: githubUrl, force }),
     });
-    if (!res.ok) throw new Error(await getErrorMessage(res));
+    if (!res.ok) throw await fail(res);
     return res.json();
   },
 
@@ -153,11 +247,10 @@ export const apiClient = {
     return res.json();
   },
 
-  getRepoDetail: async (repoKey: string): Promise<RepoDetailResponse> => {
-    const res = await fetch(`${API_BASE}/repos/${repoKey}`);
-    if (!res.ok) throw new Error("Failed to fetch repository details.");
-    return res.json();
-  },
+  getRepoDetail: (repoKey: string) => get<RepoDetailResponse>(`/repos/${encodeURIComponent(repoKey)}`),
+
+  /** Jobs of one repository, or of all of them. */
+  listJobs: (repoKey?: string) => get<JobStatusResponse[]>(`/jobs${repoKey ? `?${new URLSearchParams({ repo_key: repoKey })}` : ''}`),
 
   // Phase 2: Parsing
   parseRepo: async (repoKey: string, force = false): Promise<JobResponse> => {
@@ -166,7 +259,7 @@ export const apiClient = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ repo_key: repoKey, force }),
     });
-    if (!res.ok) throw new Error(await getErrorMessage(res));
+    if (!res.ok) throw await fail(res);
     return res.json();
   },
 
@@ -183,18 +276,30 @@ export const apiClient = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ repo_key: repoKey, force }),
     });
-    if (!res.ok) throw new Error(await getErrorMessage(res));
+    if (!res.ok) throw await fail(res);
+    return res.json();
+  },
+
+  // Help chat: the backend calls the language model
+  askHelp: async (question: string): Promise<{ answer: string }> => {
+    const res = await fetch(`${API_BASE}/help/ask`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question }),
+    });
+    if (!res.ok) throw await fail(res);
     return res.json();
   },
 
   // Phase 4: RAG Q&A
-  askQuestion: async (repoKey: string, question: string, sessionId?: string): Promise<QAResponse> => {
+  askQuestion: async (repoKey: string, question: string, sessionId?: string, signal?: AbortSignal): Promise<QAResponse> => {
     const res = await fetch(`${API_BASE}/qa`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ repo_key: repoKey, question, session_id: sessionId }),
+      body: JSON.stringify({ repo_key: repoKey, question, session_id: sessionId, cloud_consent: cloudConsent() }),
+      signal,
     });
-    if (!res.ok) throw new Error(await getErrorMessage(res));
+    if (!res.ok) throw await fail(res);
     return res.json();
   },
 
@@ -205,7 +310,7 @@ export const apiClient = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ repo_key: repoKey, force }),
     });
-    if (!res.ok) throw new Error(await getErrorMessage(res));
+    if (!res.ok) throw await fail(res);
     return res.json();
   },
 
@@ -220,9 +325,9 @@ export const apiClient = {
     const res = await fetch(`${API_BASE}/story`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ repo_key: repoKey, force }),
+      body: JSON.stringify({ repo_key: repoKey, force, cloud_consent: cloudConsent() }),
     });
-    if (!res.ok) throw new Error(await getErrorMessage(res));
+    if (!res.ok) throw await fail(res);
     return res.json();
   },
 
@@ -232,7 +337,7 @@ export const apiClient = {
   // Jobs Manager Status Polling
   pollJob: async (jobId: string): Promise<JobStatusResponse> => {
     const res = await fetch(`${API_BASE}/jobs/${jobId}`);
-    if (!res.ok) throw new Error("Job polling request failed.");
+    if (!res.ok) throw await fail(res);
     return res.json();
   },
 };

@@ -1,0 +1,11 @@
+/* The few rules the public homepage shares with the application (the list of recent repositories). The application adds to
+   them in app/app.css under `.app`; changing a rule here changes the homepage. */
+.pd-mono { font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.pd-muted { color: var(--text-secondary); font-size: 13px; line-height: 1.6; margin: 0; }
+.pd-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border-color); }
+.pd-list > li { border-bottom: 1px solid var(--border-color); }
+.pd-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; width: 100%; padding: 10px 4px; font: inherit; font-size: 14px; text-align: left; background: none; border: 0; color: inherit; }
+button.pd-row { cursor: pointer; }
+button.pd-row:hover { background: var(--bg-secondary); }
+.pd-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.pd-row > span:last-child { color: var(--text-secondary); font-size: 12px; text-align: right; }

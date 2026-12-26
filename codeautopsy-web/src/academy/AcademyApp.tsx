@@ -4,16 +4,16 @@
  * Responsibilities:
  *  - routing: the open page lives in the URL as `?view=academy&page=<slug>`
  *    (same query-param scheme the rest of the app uses), with back/forward support;
- *  - layout: sidebar (phase navigation + progress), page body, per-page table of contents;
+ *  - layout: sidebar (pages in four groups), page body, per-page table of contents;
  *  - search: client-side over the static page content (no network, works offline);
  *  - prev/next navigation between phases.
  *
  * State: `slug` (current page), `query` (search text), `menuOpen` (mobile sidebar),
  * `activeId` (which heading the TOC highlights). There is no API interaction.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './academy.css';
-import { PAGES, PAGE_BY_SLUG, search, DEFAULT_SLUG } from './registry';
+import { GROUPS, PAGES, PAGE_BY_SLUG, search, DEFAULT_SLUG } from './registry';
 import { BlockView } from './blocks';
 import type { Page } from './types';
 
@@ -29,10 +29,10 @@ function Roadmap({ onOpen }: { onOpen: (slug: string) => void }) {
     <div className="ac-roadmap">
       {PAGES.filter((p) => p.slug !== 'roadmap').map((p) => (
         <button key={p.slug} type="button" className={`ac-road-row ${p.status}`} onClick={() => onOpen(p.slug)}>
-          <span className={`ac-badge ${p.status}`}>{p.status === 'implemented' ? 'Implemented' : 'Planned — not implemented'}</span>
           <strong>{p.nav}</strong>
+          <span className={`ac-badge ${p.status}`}>{p.status === 'implemented' ? 'Implemented' : 'Planned, not implemented'}</span>
           <span className="ac-road-sum">{p.summary}</span>
-          <span className="ac-road-req">{p.requires.length ? `needs: ${p.requires.map((r) => PAGE_BY_SLUG.get(r)?.nav ?? r).join(', ')}` : 'no prerequisites'}</span>
+          <span className="ac-road-req">{p.requires.length ? `Read first: ${p.requires.map((r) => PAGE_BY_SLUG.get(r)?.nav ?? r).join(', ')}` : 'No prerequisites'}</span>
         </button>
       ))}
     </div>
@@ -49,8 +49,8 @@ export default function AcademyApp() {
   const index = PAGES.findIndex((p) => p.slug === page.slug);
   const prev = index > 0 ? PAGES[index - 1] : null;
   const next = index < PAGES.length - 1 ? PAGES[index + 1] : null;
-  const doneCount = PAGES.filter((p) => p.status === 'implemented' && /^phase-/.test(p.slug)).length;
-  const phaseCount = PAGES.filter((p) => /^phase-/.test(p.slug)).length;
+
+  const current = useRef<HTMLButtonElement>(null);
 
   const open = useCallback((target: string) => {
     const params = new URLSearchParams(window.location.search);
@@ -88,22 +88,24 @@ export default function AcademyApp() {
     return () => obs.disconnect();
   }, [headings]);
 
+  // a deep link can name a page far down the list
+  useEffect(() => {
+    const button = current.current, bar = button?.closest<HTMLElement>('.ac-sidebar');
+    if (button && bar && (button.offsetTop < bar.scrollTop || button.offsetTop > bar.scrollTop + bar.clientHeight - 60)) bar.scrollTop = button.offsetTop - bar.clientHeight / 2;
+  }, [page.slug]);
+
   const results = useMemo(() => (query.trim().length >= 2 ? search(query) : []), [query]);
 
   return (
     <div className="ac-root">
       <button type="button" className="ac-menu-btn" onClick={() => setMenuOpen((v) => !v)} aria-expanded={menuOpen} aria-controls="ac-sidebar">
-        {menuOpen ? 'Close' : 'Academy menu'}
+        {menuOpen ? 'Close contents' : `Academy contents: ${page.nav}`}
       </button>
 
       <aside id="ac-sidebar" className={`ac-sidebar ${menuOpen ? 'open' : ''}`} aria-label="Academy navigation">
-        <div className="ac-brand">Engineering Academy</div>
-        <div className="ac-progress" title="Phases whose pages describe real, implemented code">
-          <div className="ac-progress-bar"><span style={{ width: `${(doneCount / phaseCount) * 100}%` }} /></div>
-          <small>{doneCount} of {phaseCount} phases implemented</small>
-        </div>
+        <p className="ac-brand">Engineering Academy</p>
         <input
-          className="ac-search" type="search" placeholder="Search docs…" value={query}
+          className="ac-search" type="search" placeholder="Search the Academy" value={query}
           onChange={(e) => setQuery(e.target.value)} aria-label="Search the Academy"
         />
         {results.length > 0 ? (
@@ -121,28 +123,28 @@ export default function AcademyApp() {
           <p className="ac-noresults">No matches for “{query}”.</p>
         ) : (
           <nav>
-            <ul className="ac-nav">
-              {PAGES.map((p) => (
-                <li key={p.slug}>
-                  <button type="button" className={p.slug === page.slug ? 'active' : ''} onClick={() => open(p.slug)} aria-current={p.slug === page.slug ? 'page' : undefined}>
-                    <span className={`ac-dot ${p.status}`} aria-hidden="true" />
-                    {p.nav}
-                    {p.status === 'planned' && <small>planned</small>}
-                  </button>
-                </li>
-              ))}
-            </ul>
+            {GROUPS.map((g) => (
+              <section key={g.title} aria-label={g.title}>
+                <h2>{g.title}</h2>
+                <ul className="ac-nav">
+                  {g.pages.map((p) => (
+                    <li key={p.slug}>
+                      <button type="button" ref={p.slug === page.slug ? current : undefined} className={p.slug === page.slug ? 'active' : ''} onClick={() => open(p.slug)} aria-current={p.slug === page.slug ? 'page' : undefined}>{p.nav}</button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
           </nav>
         )}
       </aside>
 
-      <main className="ac-main">
+      <div className="ac-main">
         <article className="ac-article">
           <header className="ac-header">
-            <span className={`ac-badge ${page.status}`}>{page.status === 'implemented' ? 'Implemented' : 'Planned — not implemented yet'}</span>
             <h1>{page.title}</h1>
             <p className="ac-summary">{page.summary}</p>
-            {page.syncedWith && <p className="ac-synced">Content verified against the code on {page.syncedWith}.</p>}
+            <p className="ac-synced"><span className={`ac-badge ${page.status}`}>{page.status === 'implemented' ? 'Implemented' : 'Planned, not implemented yet'}</span>{page.syncedWith && ` · Content verified against the code on ${page.syncedWith}`}</p>
           </header>
           {page.blocks.map((b, i) => <BlockView key={`${page.slug}-${i}`} b={b} roadmap={<Roadmap onOpen={open} />} />)}
           <nav className="ac-pager" aria-label="Previous and next page">
@@ -156,12 +158,12 @@ export default function AcademyApp() {
             <ul>
               {headings.map((h) => (
                 <li key={h.id}><a href={`#${h.id}`} className={activeId === h.id ? 'active' : ''}
-                  onClick={(e) => { e.preventDefault(); document.getElementById(h.id)?.scrollIntoView({ behavior: 'smooth' }); }}>{h.text}</a></li>
+                  onClick={(e) => { e.preventDefault(); document.getElementById(h.id)?.scrollIntoView(); }}>{h.text}</a></li>
               ))}
             </ul>
           </aside>
         )}
-      </main>
+      </div>
     </div>
   );
 }

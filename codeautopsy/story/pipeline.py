@@ -39,7 +39,7 @@ from story.generate import generate_claims
 from story.llm import ModelCaller, ModelUnavailable
 from story.schema import (FACTS_VERSION, PROMPT_VERSION, SECTION_IDS, SECTIONS, STORY_SCHEMA_VERSION, Check, Claim, Fact, FactSheet, Generation, RejectedClaim,
                           Section, Story, StoryEnvelope, ViewRef)
-from story.validate import HEDGE, ClaimChecker, check_sheet
+from story.validate import HEDGE, ClaimChecker, check_links, check_sheet
 from story.verify import verify_claims
 
 logger = logging.getLogger(__name__)
@@ -140,7 +140,7 @@ class _Assembler:
         if support == "partially_supported":
             notes.append(f"Only partly supported by the cited facts: {reason}" if reason else "Only partly supported by the cited facts.")
         c = Claim(claim_id=cid, section_id=section, text=text, claim_type=ctype, origin=origin, fact_ids=fids, evidence_ids=refs,
-                  blueprint_refs=list(dict.fromkeys(e for f in facts for e in f.entities)), views=list({(v.view, v.node, v.entry): v for f in facts for v in f.views}.values())[:6],
+                  blueprint_refs=list(dict.fromkeys(e for f in facts for e in f.entities)), views=list({(v.view, v.node, v.edge, v.entry): v for f in facts for v in f.views}.values())[:6],
                   strength=claim_strength(self.sheet, facts, ctype, support), check=Check(layer_b=support, layer_b_reason=reason, notes=notes), limitations=_limitations(self.sheet, facts, ctype))
         self.claims[section].append(c)
         return c
@@ -219,6 +219,8 @@ def generate_story(folder: Path, force: bool = False, client: Any = None, client
     bp = ix.bp
     sheet = build_fact_sheet(folder, ix)
     sheet, problems = check_sheet(sheet, bp, folder)
+    sheet, link_problems = check_links(sheet, ix)
+    problems += link_problems
     for p in problems[:20]:
         logger.warning("fact sheet: %s", p)
     say(25, f"{len(sheet.facts)} facts from the blueprint")
@@ -229,7 +231,7 @@ def generate_story(folder: Path, force: bool = False, client: Any = None, client
         made = client if client is not None else (client_factory or _default_client)()
         caller = ModelCaller(made, **({"timeout_s": timeout_s} if timeout_s else {}))
     except Exception as exc:                                       # provider not configured, package missing, key missing
-        error = f"model unavailable ({type(exc).__name__}: {str(exc)[:200]})"
+        error = f"model unavailable ({type(exc).__name__}: {(str(exc).splitlines() or [''])[0][:200]})"
     key = cache_key(sheet, caller.provider if caller else None, caller.model if caller else None)
 
     if not force and caller is not None:
@@ -250,7 +252,7 @@ def generate_story(folder: Path, force: bool = False, client: Any = None, client
     if raw is None:                                                # ---------------- facts only
         sections, a = facts_only_sections(sheet)
         p_tok, c_tok = caller.tokens() if caller else (None, None)
-        gen = Generation(mode="facts_only", provider=caller.provider if caller else None, model=caller.model if caller else None, started_at=started, duration_s=round(time.monotonic() - t0, 2),
+        gen = Generation(mode="facts_only", provider=caller.provider if caller else None, model=caller.model if caller else None, fixture=bool(caller and caller.fixture), started_at=started, duration_s=round(time.monotonic() - t0, 2),
                          calls=caller.calls if caller else [], prompt_tokens=p_tok, completion_tokens=c_tok, verification="not_run", error=error, cache_key=key)
         story = _story(sheet, gen, sections, rejected, "facts_only", f"The language model did not produce claims ({error}). This page states the analysis facts directly; nothing on it was written by a model.")
         _save(folder, story)
@@ -280,7 +282,7 @@ def generate_story(folder: Path, force: bool = False, client: Any = None, client
     for i, c in enumerate(passed):
         if verification != "ran":
             recheck.check(c)
-            a.add(c["section"], c["text"], c["type"], c["facts"], "model")
+            a.add(c["section"], c["text"], c["type"], c["facts"], "model", notes=c.get("det"))
             continue
         verdict, reason = verdicts.get(i, ("uncertain", "the verifier gave no verdict"))
         if verdict in ("unsupported", "partially_supported"):     # a claim that says more than its facts is removed, not softened
@@ -292,16 +294,16 @@ def generate_story(folder: Path, force: bool = False, client: Any = None, client
             if ok is None:
                 rejected.append(RejectedClaim(section_id=c["section"], text=c["text"], claim_type=c["type"], fact_ids=c["facts"], layer="B", reasons=[f"uncertain: {reason}", *reasons]))
                 continue
-            a.add(c["section"], text, "inferred", c["facts"], "model", "uncertain", reason, notes=[f"Rewritten as an inference: the support check was uncertain ({reason})." if reason else "Rewritten as an inference: the support check was uncertain."])
+            a.add(c["section"], text, "inferred", c["facts"], "model", "uncertain", reason, notes=[f"Rewritten as an inference: the support check was uncertain ({reason})." if reason else "Rewritten as an inference: the support check was uncertain.", *(c.get("det") or [])])
             continue
         recheck.check(c)
-        a.add(c["section"], c["text"], c["type"], c["facts"], "model", verdict, reason)
+        a.add(c["section"], c["text"], c["type"], c["facts"], "model", verdict, reason, notes=c.get("det"))
     a.complete(recheck)
 
     notes = {s: "Holds facts stated directly: the model's claims for this section did not pass the checks." for s in a.filled if not any(c.origin == "model" for c in a.claims[s])}
     sections = a.sections(notes)
     p_tok, c_tok = caller.tokens()
-    gen = Generation(mode="model", provider=caller.provider, model=caller.model, started_at=started, duration_s=round(time.monotonic() - t0, 2), calls=caller.calls,
+    gen = Generation(mode="model", provider=caller.provider, model=caller.model, fixture=caller.fixture, started_at=started, duration_s=round(time.monotonic() - t0, 2), calls=caller.calls,
                      prompt_tokens=p_tok, completion_tokens=c_tok, verification=verification, error=error, cache_key=key)
     if verification != "ran":
         status, detail = "unverified", f"Claims passed the deterministic checks, but the claim-support check did not run ({error})."
@@ -358,6 +360,13 @@ def _read_current(folder: Path) -> Optional[Story]:
         return None
 
 
+def _stored_schema(folder: Path) -> Any:
+    try:
+        return json.loads((folder / STORY_DIR / STORY_FILE).read_text(encoding="utf-8")).get("schema_version")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def load_envelope(folder: Path) -> StoryEnvelope:
     """The stored story and whether it still describes the current analysis (never raises for a missing story)."""
     from architecture import registry
@@ -379,6 +388,10 @@ def load_envelope(folder: Path) -> StoryEnvelope:
         bp_error = f"the current analysis cannot be read ({type(exc).__name__})"
     legacy = story is None and (folder / STORY_DIR / LEGACY_FILE).exists()
     if story is None:
+        outdated = _stored_schema(folder)
+        if outdated is not None and outdated != STORY_SCHEMA_VERSION:
+            return StoryEnvelope(available=False, is_current=False, current_blueprint_hash=cur_hash, current_commit_sha=cur_commit, history=history,
+                                 stale_reasons=[f"The stored story uses story schema {outdated}; the current schema is {STORY_SCHEMA_VERSION}. Generate it again."])
         return StoryEnvelope(available=False, is_current=False, legacy=legacy, current_blueprint_hash=cur_hash, current_commit_sha=cur_commit, history=history,
                              stale_reasons=["Only an old narrative (Phase 7 format) exists; it is not evidence-backed and is not shown."] if legacy else [])
     reasons = []

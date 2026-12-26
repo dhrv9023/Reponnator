@@ -11,6 +11,7 @@ Sheet checks (``check_sheet``):
   S3  every file reference is an ingested file and its lines exist in it;
   S4  every ``doc_`` reference still matches the file: same lines, same sha256;
   S5  every fact cites at least one valid reference.  A fact whose references all fail is dropped.
+  S6  (``check_links``) component/symbol ids exist in the blueprint; view links name a node or edge the view draws.
 
 Claim checks (``check_claim``), each failure is a rejection reason:
   C1  section and claim type are known; text is one paragraph of 12–600 characters;
@@ -26,6 +27,7 @@ Claim checks (``check_claim``), each failure is a rejection reason:
   C5  every technology name in the claim is in a cited fact; so is every distinctive identifier from the sheet
       (``codeautopsy-web``, ``api.groq.com``, ``sqlite3``);
   C6  every number in the claim appears in a cited fact;
+  C6b numbers and names next to a recognised category word agree with the structured values of the cited facts (story/structured.py);
   C7  no story-telling or marketing language (origin story, founding, metaphor, seamless, cutting-edge ...);
   C8  the claim shares at least one content word or number with its facts;
   C9  not a duplicate of an earlier claim.
@@ -41,7 +43,7 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
-from story import tech
+from story import structured, tech
 from story.schema import SECTION_IDS, Fact, FactSheet
 
 HEDGE = re.compile(r"\b(likely|probably|suggests?|appears?|seems?|may|might|could|possibly|presumably|indicates?|perhaps|inferred|inference|presumably)\b", re.I)
@@ -129,6 +131,32 @@ def check_sheet(sheet: FactSheet, bp, folder: Path) -> tuple[FactSheet, list[str
     return sheet.model_copy(update={"facts": facts, "references": {k: v for k, v in sheet.references.items() if k not in bad}}), problems
 
 
+def check_links(sheet: FactSheet, ix) -> tuple[FactSheet, list[str]]:
+    """Facts with only component/symbol ids the blueprint has, and only view links whose node or edge the view draws (S6)."""
+    from architecture import build_view
+
+    known = set().union(ix.components, ix.symbols, ix.files, ix.entries, ix.stores, ix.services, ix.brokers, ix.channels, ix.infra)
+    problems: list[str] = []
+
+    def drawn(v) -> bool:
+        try:
+            view = build_view(ix, v.view, v.expanded or None, v.entry)
+        except Exception:                                        # unknown view or entry point, or a view that fails its own check
+            return False
+        return (v.node is None or any(n.id == v.node for n in view.nodes)) and (v.edge is None or any(e.id == v.edge for e in view.edges))
+
+    facts = []
+    for f in sheet.facts:
+        entities = [e for e in f.entities if e in known]
+        views = [v for v in f.views if drawn(v)]
+        if len(entities) != len(f.entities):
+            problems.append(f"{f.id}: unknown blueprint id(s) {sorted(set(f.entities) - known)[:3]}")
+        if len(views) != len(f.views):
+            problems.append(f"{f.id}: {len(f.views) - len(views)} architecture link(s) point at nothing the view draws")
+        facts.append(f.model_copy(update={"entities": entities, "views": views}))
+    return sheet.model_copy(update={"facts": facts}), problems
+
+
 # =================================================================================================================================
 # Claims
 # =================================================================================================================================
@@ -206,6 +234,9 @@ class ClaimChecker:
             if n.replace(",", "") not in fact_numbers:
                 reasons.append(f"number {n} is not in a cited fact")
                 break
+        # C6b: numbers and names against the structured values behind the facts (story/structured.py); it can only contradict, never approve
+        contradictions, det_notes = structured.check_numbers(text, cited)
+        reasons += contradictions + structured.check_names(text, cited, self.sheet.facts)
         # C7
         m = NARRATIVE.search(text)
         if m and m.group(0).lower() not in documented_text.lower():
@@ -222,4 +253,4 @@ class ClaimChecker:
         if reasons:
             return None, reasons
         self.seen.add(key)
-        return {"section": section, "text": text, "type": ctype, "facts": fids}, []
+        return {"section": section, "text": text, "type": ctype, "facts": fids, "det": det_notes}, []

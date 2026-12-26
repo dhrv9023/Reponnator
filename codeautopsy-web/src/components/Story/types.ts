@@ -10,7 +10,7 @@ export type Strength = 'strong' | 'moderate' | 'limited' | 'none';
 export type Support = 'supported' | 'partially_supported' | 'unsupported' | 'uncertain' | 'not_run';
 export type ArchView = 'components' | 'context' | 'flow' | 'deployment';
 
-export interface ViewRef { view: ArchView; node: string | null; entry: string | null; expanded: string[]; label: string }
+export interface ViewRef { view: ArchView; node: string | null; edge: string | null; entry: string | null; expanded: string[]; label: string }
 
 export interface Reference {
   id: string;
@@ -61,7 +61,7 @@ export interface Section { id: string; number: string; title: string; purpose: s
 export interface RejectedClaim { section_id: string; text: string; claim_type: string; fact_ids: string[]; layer: 'A' | 'B'; reasons: string[] }
 
 export interface Generation {
-  mode: 'model' | 'facts_only';
+  mode: 'model' | 'facts_only'; fixture: boolean;
   provider: string | null;
   model: string | null;
   prompt_version: string;

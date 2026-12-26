@@ -1,0 +1,684 @@
+{
+ "version": "lc-0.2.5-v1",
+ "repository": {
+  "owner": "langchain-ai",
+  "name": "langchain_community",
+  "url": "https://github.com/langchain-ai/langchain",
+  "tag": "langchain-community==0.2.5",
+  "commit": "79a64207f59065e7b99974b22fb4cb7c26fe2204",
+  "root": "libs/community"
+ },
+ "questions": [
+  {
+   "id": "lc01",
+   "split": "dev",
+   "category": "lookup",
+   "question": "Where is FileChatMessageHistory defined?",
+   "refs": [
+    {
+     "file": "langchain_community/chat_message_histories/file.py",
+     "symbol": "FileChatMessageHistory",
+     "anchor": "class FileChatMessageHistory",
+     "grade": 2,
+     "line": 11,
+     "line_sha": "ce9303a9bc9fee36"
+    }
+   ]
+  },
+  {
+   "id": "lc02",
+   "split": "heldout",
+   "category": "lookup",
+   "question": "Show me the SQLiteCache class.",
+   "refs": [
+    {
+     "file": "langchain_community/cache.py",
+     "symbol": "SQLiteCache",
+     "anchor": "class SQLiteCache",
+     "grade": 2,
+     "line": 295,
+     "line_sha": "76f8969f73afe42f"
+    }
+   ]
+  },
+  {
+   "id": "lc03",
+   "split": "dev",
+   "category": "lookup",
+   "question": "Where is the maximal_marginal_relevance function implemented?",
+   "refs": [
+    {
+     "file": "langchain_community/vectorstores/utils.py",
+     "symbol": "maximal_marginal_relevance",
+     "anchor": "def maximal_marginal_relevance(",
+     "grade": 2,
+     "line": 23,
+     "line_sha": "805a0c2a2b4b8106"
+    }
+   ]
+  },
+  {
+   "id": "lc04",
+   "split": "heldout",
+   "category": "lookup",
+   "question": "Find the cosine_similarity helper.",
+   "refs": [
+    {
+     "file": "langchain_community/utils/math.py",
+     "symbol": "cosine_similarity",
+     "anchor": "def cosine_similarity(",
+     "grade": 2,
+     "line": 12,
+     "line_sha": "b2d159dc2b947c63"
+    }
+   ]
+  },
+  {
+   "id": "lc05",
+   "split": "dev",
+   "category": "lookup",
+   "question": "Where is filter_complex_metadata?",
+   "refs": [
+    {
+     "file": "langchain_community/vectorstores/utils.py",
+     "symbol": "filter_complex_metadata",
+     "anchor": "def filter_complex_metadata(",
+     "grade": 2,
+     "line": 57,
+     "line_sha": "86e843903621001f"
+    }
+   ]
+  },
+  {
+   "id": "lc06",
+   "split": "heldout",
+   "category": "cross_file",
+   "question": "How does the Redis chat history obtain its client connection, including Sentinel and cluster deployments?",
+   "refs": [
+    {
+     "file": "langchain_community/utilities/redis.py",
+     "symbol": "get_client",
+     "anchor": "if redis_url.startswith(\"redis+sentinel\")",
+     "grade": 2,
+     "line": 127,
+     "line_sha": "b48698effe7b00c3"
+    },
+    {
+     "file": "langchain_community/chat_message_histories/redis.py",
+     "symbol": "RedisChatMessageHistory.__init__",
+     "anchor": "get_client(redis_url=url)",
+     "grade": 1,
+     "line": 36,
+     "line_sha": "6f4f7fed65d744a4"
+    }
+   ]
+  },
+  {
+   "id": "lc07",
+   "split": "dev",
+   "category": "cross_file",
+   "question": "Which code builds the request body that the Bedrock chat model sends for each model provider?",
+   "refs": [
+    {
+     "file": "langchain_community/llms/bedrock.py",
+     "symbol": "LLMInputOutputAdapter.prepare_input",
+     "anchor": "input_body[\"anthropic_version\"]",
+     "grade": 2,
+     "line": 123,
+     "line_sha": "aaab51b94a6f2ac0"
+    },
+    {
+     "file": "langchain_community/llms/bedrock.py",
+     "symbol": "BedrockBase._prepare_input_and_invoke",
+     "anchor": "LLMInputOutputAdapter.prepare_input(",
+     "grade": 1,
+     "line": 521,
+     "line_sha": "52953a87df594a3d"
+    },
+    {
+     "file": "langchain_community/chat_models/bedrock.py",
+     "symbol": "BedrockChat._generate",
+     "anchor": "ChatPromptAdapter.format_messages(",
+     "grade": 1,
+     "line": 251,
+     "line_sha": "deff25e352e6beed"
+    }
+   ]
+  },
+  {
+   "id": "lc08",
+   "split": "heldout",
+   "category": "cross_file",
+   "question": "When FAISS returns MMR results, which shared routine picks the diverse subset?",
+   "refs": [
+    {
+     "file": "langchain_community/vectorstores/utils.py",
+     "symbol": "maximal_marginal_relevance",
+     "anchor": "def maximal_marginal_relevance(",
+     "grade": 2,
+     "line": 23,
+     "line_sha": "805a0c2a2b4b8106"
+    },
+    {
+     "file": "langchain_community/vectorstores/faiss.py",
+     "symbol": "FAISS.max_marginal_relevance_search_with_score_by_vector",
+     "anchor": "def max_marginal_relevance_search_with_score_by_vector(",
+     "grade": 1,
+     "line": 560,
+     "line_sha": "7f94f48d9da6c9cd"
+    }
+   ]
+  },
+  {
+   "id": "lc09",
+   "split": "dev",
+   "category": "cross_file",
+   "question": "How does Chroma's diversity search combine a database query with client-side re-selection?",
+   "refs": [
+    {
+     "file": "langchain_community/vectorstores/chroma.py",
+     "symbol": "Chroma.max_marginal_relevance_search_by_vector",
+     "anchor": "mmr_selected = maximal_marginal_relevance(",
+     "grade": 2,
+     "line": 517,
+     "line_sha": "81c1577cd2e5c541"
+    },
+    {
+     "file": "langchain_community/vectorstores/utils.py",
+     "symbol": "maximal_marginal_relevance",
+     "anchor": "def maximal_marginal_relevance(",
+     "grade": 1,
+     "line": 23,
+     "line_sha": "805a0c2a2b4b8106"
+    }
+   ]
+  },
+  {
+   "id": "lc10",
+   "split": "heldout",
+   "category": "cross_file",
+   "question": "How does the PDF loader hand a file to the parser that extracts each page?",
+   "refs": [
+    {
+     "file": "langchain_community/document_loaders/pdf.py",
+     "symbol": "PyPDFLoader.lazy_load",
+     "anchor": "yield from self.parser.parse(blob)",
+     "grade": 2,
+     "line": 193,
+     "line_sha": "1b00f7914dd5d185"
+    },
+    {
+     "file": "langchain_community/document_loaders/parsers/pdf.py",
+     "symbol": "PyPDFParser.lazy_parse",
+     "anchor": "pdf_reader = pypdf.PdfReader(",
+     "grade": 2,
+     "line": 95,
+     "line_sha": "dc39f4f9f99961dc"
+    }
+   ]
+  },
+  {
+   "id": "lc11",
+   "split": "dev",
+   "category": "behaviour",
+   "question": "Which OpenAI errors cause a chat completion to be retried?",
+   "refs": [
+    {
+     "file": "langchain_community/chat_models/openai.py",
+     "symbol": "_create_retry_decorator",
+     "anchor": "openai.error.RateLimitError",
+     "grade": 2,
+     "line": 91,
+     "line_sha": "b48ee0cae4830476"
+    },
+    {
+     "file": "langchain_community/chat_models/openai.py",
+     "symbol": "ChatOpenAI.completion_with_retry",
+     "anchor": "_create_retry_decorator(self",
+     "grade": 1,
+     "line": 359,
+     "line_sha": "c2f0efe97745fb5a"
+    }
+   ]
+  },
+  {
+   "id": "lc12",
+   "split": "heldout",
+   "category": "behaviour",
+   "question": "What happens if the network connection drops while a web page is being fetched asynchronously?",
+   "refs": [
+    {
+     "file": "langchain_community/document_loaders/web_base.py",
+     "symbol": "WebBaseLoader._fetch",
+     "anchor": "except aiohttp.ClientConnectionError",
+     "grade": 2,
+     "line": 142,
+     "line_sha": "873656302c22c4cc"
+    }
+   ]
+  },
+  {
+   "id": "lc13",
+   "split": "dev",
+   "category": "behaviour",
+   "question": "How does the sitemap loader process a sitemap in blocks, and what if the requested block does not exist?",
+   "refs": [
+    {
+     "file": "langchain_community/document_loaders/sitemap.py",
+     "symbol": "SitemapLoader.lazy_load",
+     "anchor": "if self.blocksize is not None:",
+     "grade": 2,
+     "line": 220,
+     "line_sha": "ec5bf3a9830e9c21"
+    }
+   ]
+  },
+  {
+   "id": "lc14",
+   "split": "heldout",
+   "category": "behaviour",
+   "question": "Does the shell tool ask the user for confirmation before running commands?",
+   "refs": [
+    {
+     "file": "langchain_community/tools/shell/tool.py",
+     "symbol": "ShellTool._run",
+     "anchor": "Proceed with command execution?",
+     "grade": 2,
+     "line": 91,
+     "line_sha": "ad63cc42be2bcbbe"
+    }
+   ]
+  },
+  {
+   "id": "lc15",
+   "split": "dev",
+   "category": "behaviour",
+   "question": "How does the file-backed conversation store add a new message?",
+   "refs": [
+    {
+     "file": "langchain_community/chat_message_histories/file.py",
+     "symbol": "FileChatMessageHistory.add_message",
+     "anchor": "self.file_path.write_text(json.dumps(messages))",
+     "grade": 2,
+     "line": 36,
+     "line_sha": "66c30f1f7aa0ed54"
+    }
+   ]
+  },
+  {
+   "id": "lc16",
+   "split": "heldout",
+   "category": "transformation",
+   "question": "How are LangChain message objects converted into OpenAI role dictionaries?",
+   "refs": [
+    {
+     "file": "langchain_community/adapters/openai.py",
+     "symbol": "convert_message_to_dict",
+     "anchor": "message_dict = {\"role\": \"user\"",
+     "grade": 2,
+     "line": 125,
+     "line_sha": "8b5d1cbe4cb3bc26"
+    }
+   ]
+  },
+  {
+   "id": "lc17",
+   "split": "dev",
+   "category": "transformation",
+   "question": "How does a row of a CSV file become a document?",
+   "refs": [
+    {
+     "file": "langchain_community/document_loaders/csv_loader.py",
+     "symbol": "CSVLoader.__read_file",
+     "anchor": "csv.DictReader",
+     "grade": 2,
+     "line": 53,
+     "line_sha": "e31ca567fb9e5607"
+    }
+   ]
+  },
+  {
+   "id": "lc18",
+   "split": "heldout",
+   "category": "transformation",
+   "question": "How is raw HTML turned into markdown-like plain text for existing documents?",
+   "refs": [
+    {
+     "file": "langchain_community/document_transformers/html2text.py",
+     "symbol": "Html2TextTransformer.transform_documents",
+     "anchor": "h = html2text.HTML2Text()",
+     "grade": 2,
+     "line": 38,
+     "line_sha": "0cd9263dafdb07c2"
+    }
+   ]
+  },
+  {
+   "id": "lc19",
+   "split": "dev",
+   "category": "transformation",
+   "question": "How are texts that exceed the embedding model's context length split into tokens before embedding?",
+   "refs": [
+    {
+     "file": "langchain_community/embeddings/openai.py",
+     "symbol": "OpenAIEmbeddings._get_len_safe_embeddings",
+     "anchor": "def _get_len_safe_embeddings(",
+     "grade": 2,
+     "line": 398,
+     "line_sha": "710ed4e05300c6eb"
+    }
+   ]
+  },
+  {
+   "id": "lc20",
+   "split": "heldout",
+   "category": "transformation",
+   "question": "How are long database cell values shortened before being returned?",
+   "refs": [
+    {
+     "file": "langchain_community/utilities/sql_database.py",
+     "symbol": "truncate_word",
+     "anchor": "def truncate_word(",
+     "grade": 2,
+     "line": 31,
+     "line_sha": "8f181402983e089f"
+    }
+   ]
+  },
+  {
+   "id": "lc21",
+   "split": "dev",
+   "category": "errors",
+   "question": "What does the SQL helper return when a query raises a database error instead of throwing?",
+   "refs": [
+    {
+     "file": "langchain_community/utilities/sql_database.py",
+     "symbol": "SQLDatabase.run_no_throw",
+     "anchor": "return f\"Error: {e}\"",
+     "grade": 2,
+     "line": 538,
+     "line_sha": "47975b79fe0ed11e"
+    }
+   ]
+  },
+  {
+   "id": "lc22",
+   "split": "heldout",
+   "category": "errors",
+   "question": "How does the plain text loader cope with a file that is not valid in the expected encoding?",
+   "refs": [
+    {
+     "file": "langchain_community/document_loaders/text.py",
+     "symbol": "TextLoader.lazy_load",
+     "anchor": "except UnicodeDecodeError as e:",
+     "grade": 2,
+     "line": 44,
+     "line_sha": "38a1df5c84d69383"
+    }
+   ]
+  },
+  {
+   "id": "lc23",
+   "split": "dev",
+   "category": "errors",
+   "question": "Why does loading a saved FAISS index fail unless an explicit opt-in flag is passed?",
+   "refs": [
+    {
+     "file": "langchain_community/vectorstores/faiss.py",
+     "symbol": "FAISS.load_local",
+     "anchor": "if not allow_dangerous_deserialization:",
+     "grade": 2,
+     "line": 1076,
+     "line_sha": "87a29af6c9907054"
+    },
+    {
+     "file": "langchain_community/vectorstores/faiss.py",
+     "symbol": "FAISS.save_local",
+     "anchor": "pickle.dump((self.docstore",
+     "grade": 1,
+     "line": 1051,
+     "line_sha": "5162fb9590bac226"
+    }
+   ]
+  },
+  {
+   "id": "lc24",
+   "split": "heldout",
+   "category": "errors",
+   "question": "What happens when writing to the Redis LLM cache fails?",
+   "refs": [
+    {
+     "file": "langchain_community/cache.py",
+     "symbol": "RedisCache.update",
+     "anchor": "logger.error(f\"Redis update failed: {e}\")",
+     "grade": 2,
+     "line": 495,
+     "line_sha": "70e5bfe257e48d1d"
+    }
+   ]
+  },
+  {
+   "id": "lc25",
+   "split": "dev",
+   "category": "errors",
+   "question": "What is returned when the academic paper search API raises an exception?",
+   "refs": [
+    {
+     "file": "langchain_community/utilities/arxiv.py",
+     "symbol": "ArxivAPIWrapper.run",
+     "anchor": "except self.arxiv_exceptions as ex:",
+     "grade": 2,
+     "line": 117,
+     "line_sha": "8e06e5fd4d44421c"
+    }
+   ]
+  },
+  {
+   "id": "lc26",
+   "split": "heldout",
+   "category": "config",
+   "question": "Which environment variables supply the Azure OpenAI chat credentials and endpoint settings?",
+   "refs": [
+    {
+     "file": "langchain_community/chat_models/azure_openai.py",
+     "symbol": "AzureChatOpenAI.validate_environment",
+     "anchor": "os.getenv(\"AZURE_OPENAI_API_KEY\")",
+     "grade": 2,
+     "line": 121,
+     "line_sha": "3fcba7ba8b6fdf1e"
+    }
+   ]
+  },
+  {
+   "id": "lc27",
+   "split": "dev",
+   "category": "config",
+   "question": "How can AVX2 optimisations be turned off when FAISS is imported?",
+   "refs": [
+    {
+     "file": "langchain_community/vectorstores/faiss.py",
+     "symbol": "dependable_faiss_import",
+     "anchor": "\"FAISS_NO_AVX2\"",
+     "grade": 2,
+     "line": 48,
+     "line_sha": "3712ee252e6b7b33"
+    }
+   ]
+  },
+  {
+   "id": "lc28",
+   "split": "heldout",
+   "category": "config",
+   "question": "What environment variables does the Slack integration read to authenticate?",
+   "refs": [
+    {
+     "file": "langchain_community/tools/slack/utils.py",
+     "symbol": "login",
+     "anchor": "\"SLACK_BOT_TOKEN\"",
+     "grade": 2,
+     "line": 24,
+     "line_sha": "3f65b0b0f6bfbe07"
+    }
+   ]
+  },
+  {
+   "id": "lc29",
+   "split": "dev",
+   "category": "config",
+   "question": "Which settings are needed to authenticate the GitHub integration as an app?",
+   "refs": [
+    {
+     "file": "langchain_community/utilities/github.py",
+     "symbol": "GitHubAPIWrapper.validate_environment",
+     "anchor": "\"GITHUB_APP_PRIVATE_KEY\"",
+     "grade": 2,
+     "line": 55,
+     "line_sha": "05112a2ca1180f15"
+    }
+   ]
+  },
+  {
+   "id": "lc30",
+   "split": "heldout",
+   "category": "config",
+   "question": "Which Python versions and core packages does this library require?",
+   "refs": [
+    {
+     "file": "pyproject.toml",
+     "symbol": null,
+     "anchor": "python = \">=3.8.1,<4.0\"",
+     "grade": 2,
+     "line": 11,
+     "line_sha": "c38bf8cb6046dbdf",
+     "not_indexed": true
+    }
+   ]
+  },
+  {
+   "id": "lc31",
+   "split": "dev",
+   "category": "external",
+   "question": "What endpoint and parameters does the Tavily web search integration use?",
+   "refs": [
+    {
+     "file": "langchain_community/utilities/tavily_search.py",
+     "symbol": "TavilySearchAPIWrapper.raw_results",
+     "anchor": "\"search_depth\": search_depth",
+     "grade": 2,
+     "line": 51,
+     "line_sha": "65b7e55cf3a661f6"
+    }
+   ]
+  },
+  {
+   "id": "lc32",
+   "split": "heldout",
+   "category": "external",
+   "question": "How are vector store classes imported lazily so optional packages are not required up front?",
+   "refs": [
+    {
+     "file": "langchain_community/vectorstores/__init__.py",
+     "symbol": "__getattr__",
+     "anchor": "importlib.import_module(_module_lookup[name])",
+     "grade": 2,
+     "line": 514,
+     "line_sha": "d42ae20030323512"
+    }
+   ]
+  },
+  {
+   "id": "lc33",
+   "split": "dev",
+   "category": "external",
+   "question": "Which actions can an agent perform on email through the Gmail toolkit?",
+   "refs": [
+    {
+     "file": "langchain_community/agent_toolkits/gmail/toolkit.py",
+     "symbol": "GmailToolkit.get_tools",
+     "anchor": "GmailSendMessage(api_resource",
+     "grade": 2,
+     "line": 54,
+     "line_sha": "165e475d295eb4d2"
+    }
+   ]
+  },
+  {
+   "id": "lc34",
+   "split": "heldout",
+   "category": "external",
+   "question": "How does the Gmail integration obtain and refresh OAuth tokens?",
+   "refs": [
+    {
+     "file": "langchain_community/tools/gmail/utils.py",
+     "symbol": "get_gmail_credentials",
+     "anchor": "creds.refresh(Request())",
+     "grade": 2,
+     "line": 86,
+     "line_sha": "74596f0fd19c5161"
+    }
+   ]
+  },
+  {
+   "id": "lc35",
+   "split": "dev",
+   "category": "external",
+   "question": "Can chat history stored in DynamoDB be encrypted on the client side with a KMS key?",
+   "refs": [
+    {
+     "file": "langchain_community/chat_message_histories/dynamodb.py",
+     "symbol": "DynamoDBChatMessageHistory.__init__",
+     "anchor": "CryptoAction.ENCRYPT_AND_SIGN",
+     "grade": 2,
+     "line": 99,
+     "line_sha": "690bd347d725cc87"
+    }
+   ]
+  },
+  {
+   "id": "lc36",
+   "split": "heldout",
+   "category": "unanswerable",
+   "question": "What requests-per-second limit does the Tavily integration enforce on the client side?",
+   "refs": [],
+   "unanswerable_because": "utilities/tavily_search.py has no rate limiting, throttling or retry code"
+  },
+  {
+   "id": "lc37",
+   "split": "dev",
+   "category": "unanswerable",
+   "question": "What query latency does the Chroma integration achieve with one million documents?",
+   "refs": [],
+   "unanswerable_because": "no benchmark or latency figure exists in vectorstores/chroma.py"
+  },
+  {
+   "id": "lc38",
+   "split": "heldout",
+   "category": "unanswerable",
+   "question": "Which team or person is responsible for maintaining the Bedrock integration?",
+   "refs": [],
+   "unanswerable_because": "neither Bedrock module names an owner and pyproject lists no authors"
+  },
+  {
+   "id": "lc39",
+   "split": "dev",
+   "category": "unanswerable",
+   "question": "Is the OpenAI chat integration certified as HIPAA compliant?",
+   "refs": [],
+   "unanswerable_because": "no compliance statement in the OpenAI or Azure chat modules"
+  },
+  {
+   "id": "lc40",
+   "split": "heldout",
+   "category": "unanswerable",
+   "question": "Why did the maintainers decide that FAISS should be the recommended vector store over the others?",
+   "refs": [],
+   "unanswerable_because": "no module records such a recommendation or its rationale"
+  }
+ ],
+ "grades": {
+  "2": "directly answers the question",
+  "1": "supporting evidence",
+  "0": "everything not listed"
+ },
+ "labelling": "Written and labelled from source inspection by one AI assistant (Claude) before any retrieval was run on this repository. SELF-REVIEWED: no second person has checked any label. Lists are the evidence the labeller identified, not proven exhaustive."
+}

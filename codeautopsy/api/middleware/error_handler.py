@@ -51,6 +51,13 @@ class JobAlreadyRunningError(CodeAutopsyAPIError):
         )
 
 
+class CloudConsentRequired(CodeAutopsyAPIError):
+    """A cloud model is configured and the user has not agreed to it yet (428).  Nothing has been sent."""
+    def __init__(self, provider):
+        self.extra = {"cloud_model": provider.id}
+        super().__init__(message=provider.notice, status_code=status.HTTP_428_PRECONDITION_REQUIRED)
+
+
 class ExternalAPIError(CodeAutopsyAPIError):
     """External API failed (502)."""
     def __init__(self, service: str, details: str):
@@ -73,14 +80,17 @@ async def codeautopsy_error_handler(request: Request, exc: CodeAutopsyAPIError):
         content={
             "error": exc.__class__.__name__,
             "message": exc.message,
-            "status_code": exc.status_code
+            "status_code": exc.status_code,
+            **getattr(exc, "extra", {}),
         }
     )
 
 
 async def validation_error_handler(request: Request, exc: RequestValidationError):
     """Handle Pydantic validation errors (422)."""
-    logger.warning(f"Validation error: {exc.errors()}")
+    # without the submitted value: it can be large, or bytes that JSON cannot carry (a text/plain body ended as a 500)
+    problems = [{"type": e["type"], "loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors()]
+    logger.warning(f"Validation error: {problems}")
     
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -88,7 +98,7 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
             "error": "ValidationError",
             "message": "Request validation failed",
             "status_code": 422,
-            "details": exc.errors()
+            "details": problems
         }
     )
 

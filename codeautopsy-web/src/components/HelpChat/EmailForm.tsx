@@ -102,7 +102,7 @@ export const EmailForm: React.FC<EmailFormProps> = ({
       await emailjs.send(SERVICE_ID, TEMPLATE_ID, templateParams, PUBLIC_KEY);
       
       onSuccess({ email, message });
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("EmailJS Error:", err);
       setSendError(
         "Failed to send. Please try contacting support@codeautopsy.com directly."

@@ -533,7 +533,7 @@ def test_overload_stubs_get_suffixed_ids_and_canonical_keeps_the_plain_id(tmp_pa
 
 def test_legacy_fields_are_still_written_for_old_consumers(shop):
     cg = shop["call_graph"]
-    assert cg["schema_version"] == 2 and PARSER_SCHEMA_VERSION == 3        # the call graph layout did not change in parser schema 3
+    assert cg["schema_version"] == 2 and PARSER_SCHEMA_VERSION == 4        # the call graph layout did not change in parser schemas 3 and 4
     e = edge_for(cg, S(PAY, "PaymentService", "charge"), "self.validate")
     assert e["caller_qualified"] == "PaymentService.charge" and e["callee_resolved"] == "PaymentService.validate"
     assert e["is_resolved"] is True and e["caller_file"] == PAY and e["callee_name"] == "validate"

@@ -1,0 +1,45 @@
+{"repo": "gorilla__handlers", "id": "L1", "raw": "<answer>ContentTypeHandler returns http.StatusUnsupportedMediaType for an unsupported content type."}
+{"repo": "gorilla__handlers", "id": "L2", "raw": "<answer>ContentTypeHandler checks for http.MethodPut, http.MethodPost, and http.MethodPatch requests."}
+{"repo": "gorilla__handlers", "id": "L3", "raw": "MethodHandler answers to an OPTIONS request that has no own handler by returning a list of allowed methods. If the request method is OPTIONS, it sets the \"Allow\" header with the allowed methods and writes an HTTP 200 OK status code. If the request method is not OPTIONS, it writes an HTTP 405 Method Not Allowed status code."}
+{"repo": "gorilla__handlers", "id": "L4", "raw": "<answer>CanonicalHost returns the next handler if the domain cannot be parsed."}
+{"repo": "gorilla__handlers", "id": "L5", "raw": "The largest value MaxAge accepts is 600, which is equivalent to 10 minutes."}
+{"repo": "gorilla__handlers", "id": "L6", "raw": "gzip.DefaultCompression"}
+{"repo": "gorilla__handlers", "id": "L7", "raw": "The client receives an HTTP 500 Internal Server Error response."}
+{"repo": "gorilla__handlers", "id": "L8", "raw": "The header used first to find the address of the client is `xForwardedFor`. If this header is not present, it checks for `xRealIP`, and if that is also not present, it checks for `forwarded`. This is shown in the `getIP` function in `proxy_headers.go`."}
+{"repo": "gorilla__handlers", "id": "L9", "raw": "Yes, the code allows a GET request to be turned into a DELETE by setting the \"Access-Control-Request-Method\" header to \"DELETE\". This is shown in the function `HTTPMethodOverrideHandler` in the file `handlers.go`."}
+{"repo": "gorilla__handlers", "id": "L10", "raw": "The code does not specify default origins when nothing is configured."}
+{"repo": "gorilla__handlers", "id": "L11", "raw": "The code does not limit the number of requests per minute."}
+{"repo": "gorilla__handlers", "id": "L12", "raw": "No, the stack trace is not printed after a crash by default. It is controlled by the `PrintRecoveryStack` function."}
+{"repo": "gorilla__handlers", "id": "C1", "raw": "IgnoreOptions is a function that sets the ignoreOptions field of a CORSOption to true."}
+{"repo": "gorilla__handlers", "id": "C2", "raw": "Without IgnoreOptions, OPTIONS requests get the default status code set by the CORS option, which is 204."}
+{"repo": "gorilla__handlers", "id": "C3", "raw": "The status can be changed by calling the `WriteHeader` method on the `responseLogger` object with the desired status code as an argument. This is done in the `ServeHTTP` method of the `cors` object when certain conditions are met, such as when the origin is not allowed or when the request method is not allowed."}
+{"repo": "sindresorhus__p-retry", "id": "T1", "raw": "<pRetry makes 10 retries by default."}
+{"repo": "sindresorhus__p-retry", "id": "T2", "raw": "pRetry throws an error stating 'The `forever` option is no longer supported. For many use-cases, you can set `retries: Infinity` instead.'"}
+{"repo": "sindresorhus__p-retry", "id": "T3", "raw": "The function unwraps the AbortError until it finds a cause that is not an instance of AbortError. If the cause is still an AbortError, it continues unwrapping. If the cause is not an AbortError, it returns the cause. This is shown in the code from index.js lines 158-243."}
+{"repo": "sindresorhus__p-retry", "id": "T4", "raw": "No, a TypeError is not retried."}
+{"repo": "sindresorhus__p-retry", "id": "T5", "raw": "<answer>calculateDelay returns 0 when minTimeout is 0."}
+{"repo": "sindresorhus__p-retry", "id": "T6", "raw": "The longest possible delay between two attempts is determined by the `maxTimeout` option. If `maxTimeout` is set to Infinity, the delay will also be Infinity. This is shown in the `validateNumberOption` function call for `maxTimeout` with `{allowInfinity: true}`."}
+{"repo": "sindresorhus__p-retry", "id": "T7", "raw": "Each wait gets 80 milliseconds by default."}
+{"repo": "sindresorhus__p-retry", "id": "T8", "raw": "A running wait is cleared."}
+{"repo": "sindresorhus__p-retry", "id": "T9", "raw": "No, a negative number of retries cannot be given."}
+{"repo": "sindresorhus__p-retry", "id": "T10", "raw": "A factor of 0 is treated as 1 to keep the delay constant instead of dropping to zero after the first retry."}
+{"repo": "sindresorhus__p-retry", "id": "T11", "raw": "<answer>The failed attempts are logged in the file test-abort.js, specifically in the function onFailedAttempt within lines 69-71."}
+{"repo": "sindresorhus__p-retry", "id": "T12", "raw": "The caller gets an AbortError after an AbortError was thrown inside the function."}
+{"repo": "sindresorhus__p-retry", "id": "C1", "raw": "makeRetriable returns a new function that retries the original function with the provided options."}
+{"repo": "sindresorhus__p-retry", "id": "C2", "raw": "The returned function passes all arguments received using the rest parameter syntax (...arguments_)."}
+{"repo": "sindresorhus__p-retry", "id": "C3", "raw": "The first waiting time by default is 1000 milliseconds. This is set in the `pRetry` function where `options.minTimeout ??= 1000;` assigns the default value of 1000 to `minTimeout` if it is not provided."}
+{"repo": "un33k__python-slugify", "id": "U1", "raw": "slugify uses the 'legacy' algorithm by default."}
+{"repo": "un33k__python-slugify", "id": "U2", "raw": "slugify raises a ValueError for an unknown algorithm."}
+{"repo": "un33k__python-slugify", "id": "U3", "raw": "No, the result is not shortened by default. The code checks if `max_length` is less than or equal to 0, and if so, it returns the original string without any shortening."}
+{"repo": "un33k__python-slugify", "id": "U4", "raw": "The modern algorithm raises a TypeError if max_length is True."}
+{"repo": "un33k__python-slugify", "id": "U5", "raw": "Bytes are turned into text by decoding them as UTF-8, ignoring invalid bytes."}
+{"repo": "un33k__python-slugify", "id": "U6", "raw": "The library that converts foreign letters when the backend is auto and Unidecode is not installed is text-unidecode."}
+{"repo": "un33k__python-slugify", "id": "U7", "raw": "No, the command line tool does not accept a text argument together with --stdin."}
+{"repo": "un33k__python-slugify", "id": "U8", "raw": "The replacement_stage controls when replacements are applied during slugification."}
+{"repo": "un33k__python-slugify", "id": "U9", "raw": "Commas between digits are removed."}
+{"repo": "un33k__python-slugify", "id": "U10", "raw": "The command line tool exits without a traceback when the user presses Ctrl+C."}
+{"repo": "un33k__python-slugify", "id": "U11", "raw": "The code provided does not contain any information about storing generated slugs in a database."}
+{"repo": "un33k__python-slugify", "id": "U12", "raw": "<answer>\nThe function add_uppercase_char takes a list of tuples, each containing a character and its transliteration, and adds uppercase versions of the characters to the list while maintaining the original order. It returns the modified list."}
+{"repo": "un33k__python-slugify", "id": "C1", "raw": "The default separator of slugify is '-'."}
+{"repo": "un33k__python-slugify", "id": "C2", "raw": "Yes, the letters are made lower case by default. This is indicated by the `lowercase` parameter being set to `True` in the `DEFAULTS` dictionary within `tests/test_legacy.py`. Additionally, the `slugify` function in `tools/legacy_reference.py` shows that the `text` is converted to lowercase if the `lowercase` parameter is set to `True`."}
+{"repo": "un33k__python-slugify", "id": "C3", "raw": "No, Unicode characters are not kept by default. If `allow_unicode` is set to `False`, Unicode characters are transliterated to ASCII equivalents. If `allow_unicode` is set to `True`, Unicode characters are kept as-is."}

@@ -28,7 +28,7 @@ from typing import Any, Optional
 #:   3 — Phase 5: ``ParsedFile.module_bindings`` (names bound at module level), used to type module-level
 #:       instances such as ``job_manager = JobManager()``.
 #: ``parse_repository`` re-parses instead of loading a cached manifest whose version differs.
-PARSER_SCHEMA_VERSION: int = 3
+PARSER_SCHEMA_VERSION: int = 4
 
 
 # ===========================================================================

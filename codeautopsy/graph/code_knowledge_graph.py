@@ -39,6 +39,7 @@ import logging
 from pathlib import Path
 from typing import Optional
 
+from graph import nearest_first
 from graph.call_graph_schema import normalize_call_graph
 
 logger = logging.getLogger(__name__)
@@ -284,15 +285,12 @@ class CodeKnowledgeGraph:
         return result
 
     def get_neighbors(self, name: str, depth: int = 2) -> list[str]:
-        """BFS neighbors (callers + callees) within depth hops."""
+        """BFS neighbors (callers + callees) within depth hops, nearest first."""
         if self.G is None:
             return []
         if not self.G.has_node(name):
             return []
-        di = nx.DiGraph(self.G)
-        fwd = set(nx.bfs_tree(di, name, depth_limit=depth).nodes())
-        bwd = set(nx.bfs_tree(di.reverse(copy=False), name, depth_limit=depth).nodes())
-        return list((fwd | bwd) - {name})
+        return nearest_first(name, depth, self.G.successors, self.G.predecessors)
 
     def get_centrality(self, name: str) -> float:
         """Return PageRank centrality for a node (0.0 if unknown)."""

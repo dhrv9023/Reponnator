@@ -15,16 +15,21 @@ underlying client, eliminating SQLite "database is locked" races.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import threading
 from typing import Optional
+
+import numpy as np
 
 import config
 from chunking import CodeChunk
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+EXACT_SEARCH_MAX = 20_000      # up to this many chunks, all are compared; ChromaDB's approximate index can lose the best match
 
 # ---------------------------------------------------------------------------
 # Module-level singleton cache for ChromaDB PersistentClient instances.
@@ -47,7 +52,8 @@ def _get_or_create_chroma_client(db_path: str):
 
         try:
             import chromadb  # type: ignore
-            client = chromadb.PersistentClient(path=db_path)
+            # without this, ChromaDB sends usage statistics to us.i.posthog.com
+            client = chromadb.PersistentClient(path=db_path, settings=chromadb.Settings(anonymized_telemetry=False))
             _CHROMA_CLIENT_CACHE[db_path] = client
             logger.info("ChromaDB PersistentClient created (singleton) at %s", db_path)
             return client
@@ -209,7 +215,19 @@ class VectorStore:
 
         Returns a list of dicts sorted by similarity (highest first):
         {chunk_id, content, metadata, distance, similarity_score}
+
+        Without a filter, and up to EXACT_SEARCH_MAX chunks, every chunk is compared: the approximate index of a small
+        repository is built again at every start and did not always return the closest chunk.
         """
+        if not where_filter:
+            try:
+                exact = self._exact(collection, query_embedding, n_results)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Exact search failed, using the ChromaDB index: %s", exc)
+                exact = None
+            if exact is not None:
+                return exact
+
         kwargs: dict = dict(
             query_embeddings=[query_embedding],
             n_results=n_results,
@@ -240,6 +258,29 @@ class VectorStore:
             })
 
         return results
+
+    def _exact(self, collection, query_embedding: list[float], n_results: int) -> Optional[list[dict]]:
+        """The closest chunks by cosine similarity, or None when the collection is empty or too large to compare all."""
+        count = collection.count()
+        if not 0 < count <= EXACT_SEARCH_MAX:
+            return None
+        key = (collection.id, count)                  # analysing a repository again makes a new collection
+        held = getattr(self, "_all", None)
+        if held is None or held[0] != key:
+            raw = collection.get(include=["embeddings", "documents", "metadatas"])
+            matrix = np.asarray(raw["embeddings"], dtype=np.float32)
+            matrix = matrix / np.maximum(np.linalg.norm(matrix, axis=1, keepdims=True), 1e-12)
+            held = self._all = (key, matrix, raw)
+        _, matrix, raw = held
+        wanted = np.asarray(query_embedding, dtype=np.float32).reshape(-1)
+        similarity = matrix @ (wanted / max(float(np.linalg.norm(wanted)), 1e-12))
+        return [{
+            "chunk_id":         raw["ids"][i],
+            "content":          raw["documents"][i],
+            "metadata":         dict(raw["metadatas"][i] or {}),
+            "distance":         float(1.0 - similarity[i]),
+            "similarity_score": max(0.0, float(similarity[i])),
+        } for i in np.argsort(-similarity, kind="stable")[:n_results]]
 
     def get_chunk_by_id(self, collection, chunk_id: str) -> Optional[dict]:
         """Fetch a single chunk by its UUID."""
@@ -310,11 +351,14 @@ class VectorStore:
         - Only alphanumeric, underscores, hyphens
         - Must start with alphanumeric char
         - Max 63 characters
+        A name that had to be changed or cut gets a short hash of the original: ``foo.bar`` and ``foo_bar`` shared one
+        collection before, so one repository's code could be found for a question about the other.
         """
         sanitized = re.sub(r"[^a-zA-Z0-9_\-]", "_", name)
         if sanitized and not sanitized[0].isalnum():
             sanitized = "c" + sanitized
-        sanitized = sanitized[:63]
+        if sanitized != name or len(sanitized) > 63:
+            sanitized = f"{sanitized[:54]}_{hashlib.sha256(name.encode('utf-8')).hexdigest()[:8]}"
         return sanitized
 
 
@@ -367,4 +411,6 @@ def _build_metadata(chunk: CodeChunk) -> dict:
         "patterns_serialized":  json.dumps(chunk.architectural_patterns),
         "keywords_serialized":  json.dumps(chunk.search_keywords),
         "docstring_preview":    (chunk.docstring or "")[:200],
+        "symbols_serialized":   json.dumps(chunk.defined_symbols),
+        "redacted":             chunk.redacted,
     }

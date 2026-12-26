@@ -23,6 +23,7 @@ from .responses import (
     DiagramResponse,
     HealthResponse,
     Citation,
+    SourceWindow,
     NodeMetadata,
 )
 
@@ -46,5 +47,6 @@ __all__ = [
     "DiagramResponse",
     "HealthResponse",
     "Citation",
+    "SourceWindow",
     "NodeMetadata",
 ]

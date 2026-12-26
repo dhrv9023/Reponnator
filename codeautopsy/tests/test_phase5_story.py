@@ -19,15 +19,16 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent.resolve()))
 
 import architecture as A                                                           # noqa: E402
+from blueprint import BlueprintError                                               # noqa: E402
 from parsing.parse_orchestrator import parse_repository                            # noqa: E402
 from story import pipeline as P                                                    # noqa: E402
 from story.facts import build_fact_sheet, readme_blocks                            # noqa: E402
 from story.generate import system_prompt, user_prompt                              # noqa: E402
 from story.llm import ModelCaller, ModelUnavailable, parse_json_object             # noqa: E402
 from story.schema import PROMPT_VERSION, SECTION_IDS, Story                        # noqa: E402
-from story.validate import ClaimChecker, check_sheet                               # noqa: E402
+from story.validate import ClaimChecker, check_links, check_sheet                   # noqa: E402
 from tests.blueprint_fixtures import COMMIT, make_repo                             # noqa: E402
-from tests.story_fixtures import LEDGER, STORY_FIXTURES, ScriptedModel, all_supported, fact_id, verdicts_by_text  # noqa: E402
+from tests.story_fixtures import COMPONENTS, LEDGER, STORY_FIXTURES, RestatingModel, ScriptedModel, all_supported, fact_id, verdicts_by_text  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -508,3 +509,92 @@ def test_model_caller_records_provider_errors_without_retrying():
     with pytest.raises(ModelUnavailable, match="provider error"):
         caller.json_call("generate", "s", "u", lambda o: None)
     assert len(m.prompts) == 1 and caller.calls[0]["outcome"] == "provider_error"
+
+
+# ===========================================================================
+# References, links, fixtures, versions
+# ===========================================================================
+
+class TestReferences:
+    def test_evidence_id_that_the_blueprint_does_not_have_is_dropped(self, built):
+        f = built("misleading_readme")
+        sh = sheet_of(f)
+        rid, ref = next((k, v) for k, v in sh.references.items() if v.kind == "evidence")
+        bogus = "ev_" + "0" * 16
+        fact = sh.facts[0].model_copy(update={"references": [bogus]})
+        forged = sh.model_copy(update={"references": {**sh.references, bogus: ref.model_copy(update={"id": bogus})}, "facts": [fact]})
+        checked, problems = check_sheet(forged, A.load_index(f).bp, f)
+        assert not checked.facts and bogus not in checked.references and any("not in the blueprint" in p for p in problems)
+
+    def test_unknown_component_node_and_edge_are_removed(self, built):
+        f = built("monorepo")
+        sh = sheet_of(f)
+        fact = next(x for x in sh.facts if x.topic == "blueprint.api_links")
+        good = fact.views[0]
+        bad = [good.model_copy(update={"edge": "edge_missing"}), good.model_copy(update={"edge": None, "node": "cmp:nowhere"})]
+        forged = fact.model_copy(update={"entities": [*fact.entities, "cmp:nowhere"], "views": [good, *bad]})
+        checked, problems = check_links(sh.model_copy(update={"facts": [forged]}), A.load_index(f))
+        assert checked.facts[0].views == [good] and checked.facts[0].entities == fact.entities and len(problems) == 2
+
+    def test_request_fact_links_to_the_relationship_itself(self, built):
+        f = built("monorepo")
+        fact = next(x for x in sheet_of(f).facts if x.topic == "blueprint.api_links")
+        ref = fact.views[0]
+        view = A.build_view(A.load_index(f), "components", ref.expanded or None)
+        edge = next(e for e in view.edges if e.id == ref.edge)
+        assert "calls_api" in edge.types and edge.evidence_ids
+
+    @pytest.mark.parametrize("name", list(STORY_FIXTURES))
+    def test_expected_components_are_in_the_blueprint(self, built, name):
+        assert COMPONENTS[name] <= {c.path for c in A.load_index(built(name)).bp.components}
+
+
+class TestGenerationInputs:
+    def test_missing_blueprint_writes_nothing(self, built):
+        f = built("misleading_readme", fresh=True)
+        next(f.rglob("*blueprint*.json")).unlink()
+        A.clear_cache()
+        with pytest.raises((FileNotFoundError, BlueprintError)):
+            P.generate_story(f, client=RestatingModel())
+        assert not (f / "story").exists()
+
+    def test_blueprint_of_another_version_is_refused(self, built):
+        f = built("misleading_readme", fresh=True)
+        path = next(f.rglob("*blueprint*.json"))
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["schema_version"] = 0
+        path.write_text(json.dumps(data), encoding="utf-8")
+        A.clear_cache()
+        with pytest.raises(BlueprintError):
+            P.generate_story(f, client=RestatingModel())
+        assert not (f / "story").exists()
+
+    def test_partial_generation_is_filled_from_facts_and_says_so(self, built):
+        f = built("misleading_readme", fresh=True)
+        sh = sheet_of(f)
+        only = answer(("mission", [("The README says Ledger is a small bookkeeping API.", "documented", [fact_id(sh, "mission.readme", "bookkeeping")])]))
+        story = P.generate_story(f, client=ScriptedModel(only, all_supported))
+        assert story.status == "partial" and all(s.claims for s in story.sections)
+        assert story.counts["model_claims"] == 1 and story.counts["fact_claims"] > 0
+
+    def test_stand_in_output_is_marked_as_a_fixture(self, built):
+        story = P.generate_story(built("misleading_readme", fresh=True), client=RestatingModel())
+        assert story.generation.fixture and story.generation.provider == "fixture"
+
+    def test_other_story_schema_is_reported_not_shown(self, built):
+        f = built("misleading_readme", fresh=True)
+        P.generate_story(f, client=RestatingModel())
+        path = f / "story" / "evidence_story.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["schema_version"] = 1
+        path.write_text(json.dumps(data), encoding="utf-8")
+        env = P.load_envelope(f)
+        assert not env.available and env.story is None and any("story schema 1" in r for r in env.stale_reasons)
+
+
+@pytest.mark.parametrize("name", list(STORY_FIXTURES))
+def test_no_section_is_ever_empty(built, name):
+    """A library has no request flow; the journey section must say that, not disappear."""
+    for model in (RestatingModel(), ScriptedModel(ConnectionError("down"))):
+        story = P.generate_story(built(name, fresh=True), client=model)
+        assert [s.id for s in story.sections if not s.claims] == []

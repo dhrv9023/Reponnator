@@ -5,10 +5,11 @@
  * the facts-only page the backend saved, and the page shows that status; it is never shown as a narrative.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiClient } from '../../api/client';
+import { agreeToCloud, ApiError, apiClient } from '../../api/client';
 import type { StoryEnvelope } from './types';
 
-export type Generating = { step: string; percent: number } | null;
+/** The step the job reports. Its percentage is a position in the list of steps, not measured work, so it is not shown. */
+export type Generating = { step: string } | null;
 
 export function useStoryData(repoKey?: string) {
   const [envelope, setEnvelope] = useState<StoryEnvelope | null>(null);
@@ -38,14 +39,20 @@ export function useStoryData(repoKey?: string) {
   const generate = useCallback(async (force: boolean) => {
     if (!repoKey) return;
     setJobError(null);
-    setGenerating({ step: 'Starting', percent: 0 });
+    setGenerating({ step: 'Starting' });
     try {
-      const job = await apiClient.generateStory(repoKey, force);
+      const start = () => apiClient.generateStory(repoKey, force);
+      const job = await start().catch((e: unknown) => {
+        if (!(e instanceof ApiError) || !e.cloudModel) throw e;
+        if (!window.confirm(`${e.message}\n\nSend it to the cloud model?`)) throw new Error('Nothing was sent.');
+        agreeToCloud(e.cloudModel);
+        return start();
+      });
       await new Promise<void>((resolve) => {
         timer.current = setInterval(async () => {
           try {
             const s = await apiClient.pollJob(job.job_id);
-            setGenerating({ step: s.current_step || s.status, percent: s.progress_percent });
+            setGenerating({ step: s.current_step || s.status });
             if (s.status === 'complete' || s.status === 'failed') {
               if (timer.current) clearInterval(timer.current);
               if (s.status === 'failed') setJobError(s.error || 'Story generation failed.');

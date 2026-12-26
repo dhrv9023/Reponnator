@@ -33,6 +33,9 @@ _SPLITTABLE_TYPES: frozenset[ChunkType] = frozenset({
     ChunkType.METHOD,
 })
 
+# Sized by chunking/structure.py; only a single over-long source line can exceed the limit
+_PRESIZED_TYPES: frozenset[ChunkType] = frozenset({ChunkType.MODULE_CONTEXT, ChunkType.CLASS_CONTEXT})
+
 
 # ===========================================================================
 # Public API
@@ -61,6 +64,10 @@ class Splitter:
         for chunk in chunks:
             if chunk.token_count <= config.MAX_CHUNK_TOKENS:
                 result.append(chunk)
+                continue
+
+            if chunk.chunk_type in _PRESIZED_TYPES:
+                result.append(chunk)        # already split by line; truncating would drop source
                 continue
 
             if chunk.chunk_type in _SPLITTABLE_TYPES:

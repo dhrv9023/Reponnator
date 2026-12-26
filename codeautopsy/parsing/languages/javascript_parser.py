@@ -9,6 +9,7 @@ and call relationships.
 
 from __future__ import annotations
 
+import re
 from typing import Optional
 
 from tree_sitter import Node
@@ -20,10 +21,13 @@ from utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-_FUNC_DECL_QUERY = "(function_declaration name: (identifier) @name) @func"
-_METHOD_DEF_QUERY = "(method_definition name: (property_identifier) @name) @method"
-_ARROW_QUERY      = "(variable_declarator name: (identifier) @name value: [(arrow_function)(function)] @body) @arrow_decl"
-_CLASS_QUERY      = "(class_declaration name: (identifier) @name) @class"
+_FUNC_DECL_QUERY = "[(function_declaration) (generator_function_declaration)] @func"
+_METHOD_DEF_QUERY = "(method_definition) @method"
+_ARROW_QUERY      = "(variable_declarator name: (identifier) @name value: [(arrow_function)(function)(generator_function)] @body) @arrow_decl"
+_ASSIGN_QUERY     = "(assignment_expression left: (member_expression) right: [(arrow_function)(function)(generator_function)]) @assign"
+_FUNCTIONS        = ("arrow_function", "function", "generator_function")
+_CLASSES          = ("class_declaration", "abstract_class_declaration", "class")
+_CLASS_QUERY      = "[(class_declaration) (class)] @class"
 _CALL_QUERY       = """
 [
   (call_expression function: (identifier) @call.direct)
@@ -40,6 +44,9 @@ class JavaScriptParser(BaseParser):
 
     language_name  = "javascript"
     language_label = "JavaScript"
+
+    _CLASS_QUERY = _CLASS_QUERY
+    _FIELD_QUERY = "(field_definition) @field"
 
     def extract_functions(self, tree, source_bytes: bytes, file_path: str) -> list[ParsedFunction]:
         fns: list[ParsedFunction] = []
@@ -63,34 +70,57 @@ class JavaScriptParser(BaseParser):
 
         # 3. class methods
         for node, cap in self._safe_query(_METHOD_DEF_QUERY, tree.root_node):
-            if cap == "name":
-                method_node = node.parent  # method_definition
-                if method_node:
-                    parent_class = self._find_parent_class_js(method_node, source_bytes)
-                    mname = self.get_node_text(node, source_bytes)
-                    fns.append(self._build_js_function(
-                        method_node, mname, source_bytes, file_path,
-                        parent_class=parent_class,
-                    ))
+            name_n = node.child_by_field_name("name") if cap == "method" else None
+            if name_n and name_n.type in ("property_identifier", "private_property_identifier"):
+                fns.append(self._build_js_function(
+                    node, self.get_node_text(name_n, source_bytes), source_bytes, file_path,
+                    parent_class=self._find_parent_class_js(node, source_bytes),
+                ))
+
+        # 4. functions kept in a class field:  handle = (event) => { ... }
+        for node, _ in self._safe_query(self._FIELD_QUERY, tree.root_node):
+            name_n, value = node.child_by_field_name("name") or node.child_by_field_name("property"), node.child_by_field_name("value")
+            if name_n and value and value.type in _FUNCTIONS and name_n.type in ("property_identifier", "private_property_identifier"):
+                fns.append(self._build_js_function(value, self.get_node_text(name_n, source_bytes), source_bytes, file_path,
+                                                   parent_class=self._find_parent_class_js(node, source_bytes)))
+
+        # 5. functions assigned to a property:  exports.go = ..., Foo.prototype.bar = ..., app.handle = ...
+        for node, _ in self._safe_query(_ASSIGN_QUERY, tree.root_node):
+            path = self.get_node_text(node.child_by_field_name("left"), source_bytes)
+            if not re.fullmatch(r"[\w$]+(?:\.[\w$]+)+", path):
+                continue
+            owner, name = path.rsplit(".", 1)
+            if name == "exports" or owner == "this" or owner.startswith("this."):
+                continue
+            is_method = owner.endswith(".prototype")
+            owner = "" if owner in ("exports", "module.exports") else owner.removesuffix(".prototype")
+            fn = self._build_js_function(node.child_by_field_name("right"), name, source_bytes, file_path, parent_class=owner if is_method else None)
+            if owner:
+                fn.qualified_name = f"{owner}.{name}"
+            fns.append(fn)
 
         return fns
 
     def extract_classes(self, tree, source_bytes: bytes, file_path: str) -> list[ParsedClass]:
         classes: list[ParsedClass] = []
-        for node, cap in self._safe_query(_CLASS_QUERY, tree.root_node):
+        for node, cap in self._safe_query(self._CLASS_QUERY, tree.root_node):
             if cap == "class":
-                name_n = node.child_by_field_name("name")
-                if not name_n:
+                name = self._class_name_js(node, source_bytes)
+                if not name:
                     continue
-                name = self.get_node_text(name_n, source_bytes)
-                # Heritage: walk children for 'extends' clause
+                # Heritage: JavaScript has the base itself, TypeScript wraps it in clauses
                 bases: list[str] = []
+                interfaces: list[str] = []
                 for child in node.children:
-                    if child.type == "class_heritage":
-                        for sub in child.named_children:
-                            t = self.get_node_text(sub, source_bytes).strip()
-                            if t:
-                                bases.append(t)
+                    if child.type != "class_heritage":
+                        continue
+                    for sub in child.named_children:
+                        if sub.type == "implements_clause":
+                            interfaces += [self.get_node_text(x, source_bytes) for x in sub.named_children]
+                        elif sub.type == "extends_clause":
+                            bases += [self.get_node_text(x, source_bytes) for x in sub.named_children if x.type != "type_arguments"]
+                        elif self.get_node_text(sub, source_bytes).strip():
+                            bases.append(self.get_node_text(sub, source_bytes).strip())
 
                 # Collect method names
                 methods: list[str] = []
@@ -107,7 +137,8 @@ class JavaScriptParser(BaseParser):
                     start_line=node.start_point[0] + 1,
                     end_line=node.end_point[0] + 1,
                     docstring=self.get_docstring(node, source_bytes),
-                    base_classes=bases, methods=methods,
+                    base_classes=bases, implemented_interfaces=interfaces, methods=methods,
+                    is_abstract=node.type == "abstract_class_declaration",
                 ))
         return classes
 
@@ -208,6 +239,11 @@ class JavaScriptParser(BaseParser):
                 for p in child.named_children:
                     if p.type == "identifier":
                         params.append(ParsedParameter(name=self.get_node_text(p, source_bytes)))
+                    elif p.type in ("required_parameter", "optional_parameter"):          # TypeScript
+                        pattern, kind = p.child_by_field_name("pattern"), p.child_by_field_name("type")
+                        name = self.get_node_text(pattern, source_bytes) if pattern else ""
+                        params.append(ParsedParameter(name=name.removeprefix("..."), is_variadic=name.startswith("..."),
+                                                      type_annotation=self.get_node_text(kind, source_bytes).lstrip(": ") if kind else None))
                     elif p.type == "rest_pattern":
                         inner = p.named_children[0] if p.named_children else p
                         params.append(ParsedParameter(name=self.get_node_text(inner, source_bytes), is_variadic=True))
@@ -223,11 +259,19 @@ class JavaScriptParser(BaseParser):
     def _find_parent_class_js(self, node: Node, source_bytes: bytes) -> Optional[str]:
         n = node.parent
         while n:
-            if n.type == "class_declaration":
-                name_n = n.child_by_field_name("name")
-                return self.get_node_text(name_n, source_bytes) if name_n else None
+            if n.type in _CLASSES and n.is_named:
+                return self._class_name_js(n, source_bytes) or None
+            if n.type in ("object", "statement_block") and not (n.parent and n.parent.type == "method_definition"):
+                return None                              # an object or a nested function is no member of the class around it
             n = n.parent
         return None
+
+    def _class_name_js(self, node: Node, source_bytes: bytes) -> str:
+        """The class's own name, or the variable it is assigned to:  const Queue = class { ... }"""
+        name_n = node.child_by_field_name("name")
+        if name_n is None and node.parent and node.parent.type == "variable_declarator":
+            name_n = node.parent.child_by_field_name("name")
+        return self.get_node_text(name_n, source_bytes) if name_n else ""
 
     def _parse_es6_import(self, node: Node, source_bytes: bytes, file_path: str) -> list[ParsedImport]:
         line = node.start_point[0] + 1

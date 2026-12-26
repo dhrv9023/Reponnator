@@ -23,6 +23,13 @@ from utils.logger import get_logger
 logger = get_logger(__name__)
 
 
+MAX_WAIT_SECONDS = 60     # a longer wait looks like a hang to the user and blocks a retry
+
+
+class RateLimitWaitTooLong(Exception):
+    """The quota comes back later than anyone should be kept waiting. The message is shown to the user."""
+
+
 class RateLimitStatus:
     """Snapshot of the current GitHub API rate limit state."""
 
@@ -80,6 +87,7 @@ class RateLimiter:
 
         If the remaining quota is at or below the configured buffer, compute
         how long to wait for the window to reset and sleep accordingly.
+        Raises RateLimitWaitTooLong when that is more than MAX_WAIT_SECONDS.
         """
         with self._lock:
             status = self._fetch_status()
@@ -88,12 +96,18 @@ class RateLimiter:
             wait_seconds = status.seconds_until_reset() + 2  # small safety margin
             logger.warning(
                 "GitHub API rate limit low (%d/%d remaining). "
-                "Waiting %.0f seconds until reset at %s.",
+                "%.0f seconds until reset at %s.",
                 status.remaining,
                 status.limit,
                 wait_seconds,
                 status.reset_at.strftime("%H:%M:%S UTC"),
             )
+            if wait_seconds > MAX_WAIT_SECONDS:
+                raise RateLimitWaitTooLong(
+                    f"GitHub's limit of {status.limit} requests an hour is almost used up. "
+                    f"Try again in about {-(-wait_seconds // 60):.0f} minutes"
+                    + (", or add a GITHUB_TOKEN to the backend's .env file for a higher limit." if status.limit <= 60 else ".")
+                )
             for remaining_wait in range(int(wait_seconds), 0, -15):
                 logger.info("Rate limit reset in ~%d seconds…", remaining_wait)
                 time.sleep(min(15, remaining_wait))

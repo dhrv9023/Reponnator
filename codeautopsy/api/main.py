@@ -4,6 +4,7 @@ api/main.py — FastAPI application entry point
 Phase 8: Production-grade REST API for CodeAutopsy × Repponator
 """
 
+import asyncio
 import logging
 import os
 from pathlib import Path
@@ -27,9 +28,12 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # Import routers
-from api.routers import repos, parse, chunk, qa, diagram, story, jobs, architecture
+from api.routers import repos, parse, chunk, qa, diagram, story, jobs, architecture, help
 from api.middleware import setup_exception_handlers
+from api.middleware.request_origin import RequestOriginMiddleware
 from api.models import HealthResponse
+from api.services import job_manager
+from api.services.model_status import model_status
 
 # Create FastAPI app
 app = FastAPI(
@@ -58,6 +62,7 @@ ALLOWED_ORIGINS: list[str] = [
     origin.strip() for origin in _raw_cors_origins.split(",") if origin.strip()
 ]
 
+app.add_middleware(RequestOriginMiddleware, allowed_origins=ALLOWED_ORIGINS)      # inside CORS, so the app can read a refusal
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
@@ -78,6 +83,14 @@ app.include_router(diagram.router, prefix="/api/diagram", tags=["Diagram"])
 app.include_router(architecture.router, prefix="/api/architecture", tags=["Architecture"])
 app.include_router(story.router, prefix="/api/story", tags=["Story"])
 app.include_router(jobs.router, prefix="/api/jobs", tags=["Jobs"])
+app.include_router(help.router, prefix="/api/help", tags=["Help"])
+
+@app.on_event("startup")
+async def recover_interrupted_jobs():
+    count = await job_manager.fail_interrupted_jobs()
+    if count:
+        logger.warning("Marked %d job(s) left over from a previous run as failed", count)
+
 
 # Health check endpoint
 @app.get("/api/health", response_model=HealthResponse, tags=["Health"])
@@ -86,9 +99,13 @@ async def health_check():
     groq_key = os.getenv("GROQ_API_KEY")
     github_token = os.getenv("GITHUB_TOKEN")
     
+    answers, name, hint = await asyncio.to_thread(model_status)
     return HealthResponse(
         status="ok",
         version="1.0.0",
+        answers=answers,
+        answer_model=name,
+        answer_help=hint,
         groq_configured=bool(groq_key),
         github_token_configured=bool(github_token)
     )
@@ -107,4 +124,5 @@ async def root():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000, reload=True)
+    # loopback only: most endpoints have no authentication (docs/SECURITY.md)
+    uvicorn.run(app, host="127.0.0.1", port=8000, reload=True)

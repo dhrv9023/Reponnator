@@ -56,10 +56,10 @@ from parsing.parse_orchestrator import parse_repository          # noqa: E402
 from story import pipeline as P                                  # noqa: E402
 from story.facts import build_fact_sheet                         # noqa: E402
 from story.llm import ModelCaller, ModelUnavailable              # noqa: E402
-from story.validate import ClaimChecker, check_sheet             # noqa: E402
+from story.validate import ClaimChecker, check_links, check_sheet  # noqa: E402
 from story.verify import verify_claims                           # noqa: E402
 from tests.blueprint_fixtures import make_repo                   # noqa: E402
-from tests.story_fixtures import STORY_FIXTURES, ScriptedModel   # noqa: E402
+from tests.story_fixtures import COMPONENTS, STORY_FIXTURES, RestatingModel, ScriptedModel   # noqa: E402
 
 RESULTS = Path(__file__).resolve().parent / "results"
 NEGATION = re.compile(r"\b(no|not|never|none|without|absent|instead|but|only|names?|says?|claims?|README|documentation)\b", re.I)
@@ -85,7 +85,8 @@ def facts_of(folder: Path):
     A.clear_cache()
     ix = A.load_index(folder)
     sheet, problems = check_sheet(build_fact_sheet(folder, ix), ix.bp, folder)
-    return ix, sheet, problems
+    sheet, link_problems = check_links(sheet, ix)
+    return ix, sheet, problems + link_problems
 
 
 def fid(sheet, topic, contains=""):
@@ -139,7 +140,10 @@ def scripted(names: list[str]) -> dict:
     report = {"fixtures": {}, "layer_a": Counter(), "required": {}}
     for name in names:
         folder = build(name, STORY_FIXTURES[name][0])
-        report["fixtures"][name] = label_scores(name, folder)
+        report["fixtures"][name] = {**label_scores(name, folder), "components": component_scores(name, folder)}
+        report.setdefault("stories", {})[name] = story_checks(folder)
+        if name == "misleading_readme":
+            report["misleading_readme_claims"] = misleading_scenario(folder)
         _, sheet, _ = facts_of(folder)
         ck = ClaimChecker(sheet)
         for label, claim, should in adversarial(sheet):
@@ -155,6 +159,47 @@ def scripted(names: list[str]) -> dict:
                                     "status": story.status}
     report["layer_a"] = dict(report["layer_a"])
     return report
+
+
+def component_scores(name: str, folder: Path) -> dict:
+    """Expected code directories present as components; every component a directory that really holds a file."""
+    ix, _, _ = facts_of(folder)
+    found = {c.path for c in ix.bp.components}
+    real = {p.as_posix() for f in ix.files for p in Path(f).parents}
+    return {"missing": sorted(COMPONENTS[name] - found), "not_a_directory": sorted(found - real - set(ix.files))}
+
+
+def story_checks(folder: Path) -> dict:
+    """Completeness and reference validity of a whole story, and what each kind of generation failure produces."""
+    story = P.generate_story(folder, force=True, client=RestatingModel())
+    claims = [c for s in story.sections for c in s.claims]
+    out = {"status": story.status, "empty_sections": [s.id for s in story.sections if not s.claims], "claims": len(claims), "rejected": len(story.rejected),
+           "types": dict(Counter(c.claim_type for c in claims)), "invalid_references": sum(i not in story.references for c in claims for i in c.evidence_ids), "failures": {}}
+    for label, model, timeout in (("provider error", ScriptedModel(ConnectionError("down")), None), ("invalid JSON twice", ScriptedModel("no", "still no"), None),
+                                  ("timeout", ScriptedModel("{}", delay=1.0), 0.2)):
+        s = P.generate_story(folder, force=True, client=model, timeout_s=timeout)
+        out["failures"][label] = {"status": s.status, "model_claims": s.counts["model_claims"], "error_recorded": bool(s.generation.error)}
+    return out
+
+
+def misleading_scenario(folder: Path) -> dict:
+    """Wrong claims a model might write from the misleading README, sent through the whole pipeline with a verifier that
+    accepts everything: what is rejected here is rejected by deterministic checks alone."""
+    extra = (("choices", "The code stores its entries in PostgreSQL.", "observed", "sqlite"),
+             ("characters", "The code caches balances in Redis.", "observed", "sqlite"),
+             ("mission", "Ledger is deployed on Kubernetes.", "observed", "Kubernetes"),
+             ("characters", "The sqlite3 client with the SQLite engine encrypts every entry.", "observed", "sqlite3 client"))
+    story = P.generate_story(folder, force=True, client=RestatingModel(extra))
+    kept = {c.text for s in story.sections for c in s.claims}
+    lines = ["# Example story: the misleading-README fixture", "",
+             "Written by `RestatingModel`, a scripted stand-in (not a language model), with four deliberately wrong claims added and a verifier that accepts everything.",
+             f"Status `{story.status}`, {len(kept)} claims, {len(story.rejected)} rejected.", ""]
+    for s in story.sections:
+        lines += [f"## {s.number} {s.title}", ""] + [f"- **{c.claim_type}** ({c.strength}): {c.text}" for c in s.claims] + [""]
+    lines += ["## Rejected", ""] + [f"- “{r.text}” — {'; '.join(r.reasons)}" for r in story.rejected]
+    RESULTS.mkdir(exist_ok=True)
+    (RESULTS / "story_fixture_example.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return {t: ("kept" if t in kept else "rejected") for _, t, _, _ in extra}
 
 
 # =================================================================================================================================

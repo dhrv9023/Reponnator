@@ -7,6 +7,8 @@ COPY package*.json ./
 RUN npm ci
 
 COPY . .
+# nginx serves the app and forwards /api, so the browser needs one address only
+ENV VITE_API_BASE=/api
 RUN npm run build
 
 # Stage 2: Serve static files with Nginx

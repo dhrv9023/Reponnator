@@ -24,6 +24,7 @@ import numpy as np
 
 import config
 from chunking import ChunkType, CodeChunk
+from utils.local_models import load_model
 from utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -48,7 +49,8 @@ class Embedder:
 
         try:
             from sentence_transformers import SentenceTransformer  # type: ignore
-            self._model = SentenceTransformer(self._model_name)
+            repo_id = self._model_name if "/" in self._model_name else f"sentence-transformers/{self._model_name}"
+            self._model = load_model(repo_id, SentenceTransformer)
         except OSError as exc:
             if "corrupted" in str(exc).lower() or "safetensors" in str(exc).lower():
                 raise RuntimeError(

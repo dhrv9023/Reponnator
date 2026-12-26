@@ -1,89 +1,51 @@
-import { useRef, useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { apiClient } from '../api/client';
+import { followJob, overall } from './followJob';
 
 /**
- * useJobPoller — Fix: replace the single shared activePollerRef with a
- * Map<jobId, intervalId> so that concurrent polls (e.g. diagram + story
- * running in parallel via Promise.all) each maintain independent intervals.
+ * useJobPoller — follows backend jobs (GET /api/jobs/{id}) for as long as the component wants.
  *
- * Previously a shared `activePollerRef` was cleared by the second poll
- * invocation, silently killing the first one and causing the IngestionConsole
- * to stall at 80% indefinitely.
+ * `pollJobStatus` resolves with the job's repo_key and rejects when the job failed or can no longer be followed (rules and timing:
+ * followJob.ts).  Several jobs can be followed at once; following one job a second time replaces the first follower, and
+ * `stopPolling` drops all of them.  `phaseName` decides which part of the overall 0–100 progress the job fills.
  */
 export function useJobPoller() {
-  // pollJobStatus(jobId, phaseName, onStepChange, onProgressChange) → Promise<repoKey>
-  //   polls GET /api/jobs/{id} every 1.2 s; resolves with the job's repo_key on status
-  //   'complete', rejects on 'failed' or on a network error, and always clears its interval.
-  //   `phaseName` only decides which slice of the overall 0–100 progress bar the job fills.
-  // Map of jobId → setInterval handle so multiple jobs can poll concurrently
-  const pollerMapRef = useRef<Map<string, ReturnType<typeof setInterval>>>(new Map());
+  const followers = useRef(new Map<string, symbol>());
 
-  const stopPollingJob = useCallback((jobId: string) => {
-    const handle = pollerMapRef.current.get(jobId);
-    if (handle !== undefined) {
-      clearInterval(handle);
-      pollerMapRef.current.delete(jobId);
-    }
-  }, []);
+  const stopPolling = useCallback(() => followers.current.clear(), []);
 
-  const stopPolling = useCallback(() => {
-    // Clear ALL active pollers (used on unmount)
-    pollerMapRef.current.forEach((handle) => clearInterval(handle));
-    pollerMapRef.current.clear();
-  }, []);
-
-  const pollJobStatus = useCallback((
+  const pollJobStatus = useCallback(async (
     jobId: string,
     phaseName: string,
     onStepChange: (step: string) => void,
-    onProgressChange: (progress: number) => void
+    onProgressChange: (progress: number) => void,
+    onStatus?: (status: string) => void,
   ): Promise<string> => {
-    // Stop any pre-existing poller for this specific job ID
-    stopPollingJob(jobId);
-
-    return new Promise((resolve, reject) => {
-      let lastStep = '';
-
-      const intervalHandle = setInterval(async () => {
-        try {
-          const statusRes = await apiClient.pollJob(jobId);
-
-          if (statusRes.current_step && statusRes.current_step !== lastStep) {
-            lastStep = statusRes.current_step;
+    const me = Symbol(jobId), active = followers.current;
+    active.set(jobId, me);
+    let lastStep = '';
+    try {
+      return await followJob({
+        ask: () => apiClient.pollJob(jobId),
+        seen: (job) => {
+          if (job.current_step && job.current_step !== lastStep) {
+            lastStep = job.current_step;
             onStepChange(lastStep);
           }
-
-          // Calculate cumulative pipeline progress based on active phase
-          let cumulativeProgress = statusRes.progress_percent;
-          if (phaseName === 'parse') {
-            cumulativeProgress = 30 + Math.floor(statusRes.progress_percent * 0.25); // 0-100 → 30-55
-          } else if (phaseName === 'chunk') {
-            cumulativeProgress = 55 + Math.floor(statusRes.progress_percent * 0.25); // 0-100 → 55-80
-          } else if (phaseName === 'diagram' || phaseName === 'story') {
-            cumulativeProgress = 80 + Math.floor(statusRes.progress_percent * 0.2);  // 0-100 → 80-100
-          } else {
-            cumulativeProgress = Math.floor(statusRes.progress_percent * 0.3);       // 0-100 → 0-30 (ingest)
-          }
-
-          onProgressChange(cumulativeProgress);
-
-          if (statusRes.status === 'complete') {
-            stopPollingJob(jobId);
-            resolve(statusRes.repo_key);
-          } else if (statusRes.status === 'failed') {
-            stopPollingJob(jobId);
-            reject(new Error(statusRes.error || `${phaseName} job failed.`));
-          }
-        } catch (err: any) {
-          stopPollingJob(jobId);
-          reject(err);
-        }
-      }, 1200);
-
-      // Register the interval under this job's ID
-      pollerMapRef.current.set(jobId, intervalHandle);
-    });
-  }, [stopPollingJob]);
+          onStatus?.(job.status);
+          onProgressChange(overall(phaseName, job.progress_percent));
+        },
+        missed: (n) => {
+          if (n < 2) return;                        // one lost request is not worth a message
+          lastStep = '';
+          onStepChange('The backend does not answer. Trying again.');
+        },
+        stopped: () => active.get(jobId) !== me,
+      }, phaseName);
+    } finally {
+      if (active.get(jobId) === me) active.delete(jobId);
+    }
+  }, []);
 
   return { pollJobStatus, stopPolling };
 }

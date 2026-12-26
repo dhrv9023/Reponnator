@@ -36,7 +36,7 @@ from config import (
 )
 from ingestion.snapshot import git_blob_sha
 from utils.logger import get_logger
-from utils.rate_limiter import RateLimiter
+from utils.rate_limiter import RateLimiter, RateLimitWaitTooLong
 
 logger = get_logger(__name__)
 
@@ -200,9 +200,32 @@ class GitHubClient:
             except GithubException as exc:
                 if exc.status in (404, 422):              # 422 = "No commit found for SHA: <ref>"
                     raise RefNotFoundError(f"Branch or ref {ref!r} not found in {repo.full_name!r}.") from exc
+                if exc.status == 429:
+                    # GitHub throttles the commit endpoint (as PyGithub calls it, with per_page) for anonymous callers.
+                    # For a branch, the branch endpoint names the same commit and tree.
+                    head = repo.get_branch(ref).commit
+                    return head.sha, head.commit.tree.sha
                 raise
 
         return self._with_retry(_do_resolve, context=f"resolve_commit({repo.full_name}@{ref})")
+
+    def resolve_ref_path(self, repo: Repository, ref_path: str) -> str:
+        """
+        The branch, tag or commit at the start of ``ref_path``, the part of a GitHub address after ``/tree/`` or ``/blob/``.
+
+        ``feature/x/src`` can be branch ``feature`` or branch ``feature/x``.  Git does not allow both, so the first that exists is right.
+
+        Raises:
+            RefNotFoundError: None of them exists.
+        """
+        parts = [p for p in ref_path.split("/") if p]
+        for n in range(1, min(len(parts), 6) + 1):
+            try:
+                self.resolve_commit(repo, "/".join(parts[:n]))
+                return "/".join(parts[:n])
+            except RefNotFoundError:
+                continue
+        raise RefNotFoundError(f"No branch, tag or commit at {ref_path!r} in {repo.full_name!r}.")
 
     def get_file_tree(
         self,
@@ -437,7 +460,10 @@ class GitHubClient:
     def _wait_if_needed(self) -> None:
         """Delegate to the rate limiter before making an API call."""
         if self._rate_limiter is not None:
-            self._rate_limiter.check_and_wait()
+            try:
+                self._rate_limiter.check_and_wait()
+            except RateLimitWaitTooLong as exc:
+                raise RateLimitError(str(exc)) from exc
 
     def _with_retry(self, func, *, context: str) -> Any:
         """
@@ -465,7 +491,10 @@ class GitHubClient:
             except RateLimitExceededException as exc:
                 logger.warning("Rate limit exceeded during %s (attempt %d).", context, attempt)
                 if self._rate_limiter:
-                    self._rate_limiter.update_from_exception(exc)
+                    try:
+                        self._rate_limiter.update_from_exception(exc)
+                    except RateLimitWaitTooLong as too_long:
+                        raise RateLimitError(str(too_long)) from exc
                 else:
                     time.sleep(RETRY_DELAY_SECONDS * attempt)
                 last_exception = exc

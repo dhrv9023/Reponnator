@@ -17,6 +17,7 @@ This is the ONLY module that Phase 8 (FastAPI) should import.
 
 import json
 import logging
+import re
 import time
 from pathlib import Path
 from typing import Optional
@@ -26,7 +27,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from config import DATA_DIR
 
-from rag import RAGResponse
+from rag import Citation, RAGResponse, cancellation
+from rag.exact_source import ExactSource
+from rag.faithfulness_guard import ABSTENTION_ANSWER
 from rag.llm_client import LLMClient
 from rag.query_processor import QueryProcessor
 from rag.context_builder import ContextBuilder
@@ -75,6 +78,17 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
+_SETTING = re.compile(r"\bdefault|\bhow (?:many|long|much|often)\b|\bmax|\blimit|\bat most\b", re.I)
+ANSWER_VERSION = 9      # part of the answer-cache key; raise it when the same question and index give a different answer
+
+MIN_PATTERN_CONFIDENCE = 0.40      # as in the parse manifest (parsing/parse_orchestrator.py)
+
+
+def symbol_names(rows: list[dict]) -> set[str]:
+    """The names of an index, full ("User.follow") and short ("follow")."""
+    full = {name for r in rows for name in [r.get("qualified_name"), *(r.get("defined_symbols") or [])] if name}
+    return full | {name.rsplit(".", 1)[-1] for name in full}
+
 
 class RAGPipeline:
     """
@@ -112,7 +126,6 @@ class RAGPipeline:
         self.vector_store = VectorStore()
         self.embedder     = Embedder()
         self.llm_client   = LLMClient()
-        self.query_processor = QueryProcessor(self.llm_client)
 
         # ── Retriever (HybridRetriever if available, else Retriever) ──
         self.retriever = _RetrieverClass(
@@ -122,6 +135,9 @@ class RAGPipeline:
             repo_name,
         )
         logger.info("Retriever class: %s", type(self.retriever).__name__)
+        rows = getattr(self.retriever, "chunks_data", None) or []
+        self.query_processor = QueryProcessor(self.llm_client, symbol_names(rows))
+        self.exact_source = ExactSource(self.repo_folder, rows)
 
         self.context_builder = ContextBuilder()
         self.formatter       = ResponseFormatter()
@@ -135,11 +151,10 @@ class RAGPipeline:
             ContextCompressor() if _COMPRESSOR_AVAILABLE else None
         )
 
-        # Faithfulness guard (needs chunk_index from retriever)
+        # Faithfulness guard
         self.faithfulness_guard: Optional["FaithfulnessGuard"] = None
         if _GUARD_AVAILABLE:
-            chunk_index = getattr(self.retriever, 'chunk_index', {})
-            self.faithfulness_guard = build_faithfulness_guard(chunk_index)
+            self.faithfulness_guard = build_faithfulness_guard()
             logger.info("FaithfulnessGuard active")
 
         # Model router
@@ -200,8 +215,10 @@ class RAGPipeline:
             self.repo_metadata = json.load(f)
         
         # Load Phase 3 chunk manifest
-        with open(self.repo_folder / "chunks" / "chunk_manifest.json", 'r') as f:
+        chunk_manifest_file = self.repo_folder / "chunks" / "chunk_manifest.json"
+        with open(chunk_manifest_file, 'r') as f:
             self.chunk_manifest = json.load(f)
+        self._index_stamp = chunk_manifest_file.stat().st_mtime_ns      # part of the answer-cache key: a new index makes old answers and their chunk ids stale
         
         # Load Phase 2 patterns (if available)
         patterns_file = self.repo_folder / "parsed" / "patterns.json"
@@ -235,24 +252,40 @@ class RAGPipeline:
         logger.info("Processing question: %s...", question[:100])
         t_start = time.time()
 
-        # ── 0. Cache check ────────────────────────────────────────────
-        if self.cache and not skip_cache:
-            cached = self.cache.get_query(question)
-            if cached:
-                logger.info("Cache HIT — returning cached response")
-                return RAGResponse(**cached)
-
-        # ── 1. Session ────────────────────────────────────────────────
+        # ── 0. Session ────────────────────────────────────────────────
         if not session_id:
             session_id = self.conversation_manager.create_session()
         session = self.conversation_manager.get_session(session_id)
+
+        # ── 1. Cache check ────────────────────────────────────────────
+        # Keyed by the question alone, so only for the first question of a conversation: "How does it work?" means
+        # something else in every conversation.
+        first_question = not session.turns
+        model_id = f"{self.llm_client.provider}/{getattr(self.llm_client, 'model', '')}"       # another model gives another answer
+        cache_key = f"{ANSWER_VERSION} {self._index_stamp} {model_id} {question}"
+        if self.cache and first_question and not skip_cache:
+            cached = self.cache.get_query(cache_key)
+            if cached:
+                logger.info("Cache HIT — returning cached response")
+                response = RAGResponse(**{**cached, "citations": [Citation(**c) for c in cached["citations"]], "session_id": session_id, "turn_number": 1})
+                self.conversation_manager.add_turn(session_id, response, [c.chunk_id for c in response.citations])   # a follow-up can refer to it
+                return response
 
         # ── 2. Query processing ───────────────────────────────────────
         processed_query = self.query_processor.process(question, session)
         logger.debug("Query type: %s", processed_query.query_type.value)
 
+        if processed_query.clarify:
+            response = RAGResponse(
+                question=question, answer=processed_query.clarify, citations=[], confidence="low", confidence_reason="the question can mean several things",
+                query_type=processed_query.query_type, chunks_retrieved=0, chunks_used_in_context=0, model_used="none",
+                response_time_seconds=time.time() - t_start, session_id=session_id, turn_number=session.total_questions + 1, clarifies=True)
+            self.conversation_manager.add_turn(session_id, response, [])      # the reply completes this question
+            return response
+
         # ── 3. Retrieval (HybridRetriever: RRF + cross-encoder) ───────
-        primary_chunks = self.retriever.retrieve(processed_query)
+        cancellation.check()
+        primary_chunks = self.retriever.retrieve_for_answer(processed_query)
 
         if not primary_chunks:
             logger.warning("No relevant chunks found")
@@ -267,18 +300,31 @@ class RAGPipeline:
                 primary_chunks, processed_query
             )
 
+        # ── 4b. The real lines of what was found (rag/exact_source.py) ─
+        # After ranking, so which code is found does not change; only its text is completed.
+        subject = processed_query.standalone or question
+        seen: set = set()
+        found = primary_chunks + expanded_chunks
+        known = self.exact_source.known(subject, [n for n in processed_query.extracted_entities if n.lower() != self.repo_name.lower()])
+        named = self.exact_source.restore(self.exact_source.named(subject, found, known), seen, subject)
+        # When the question names code, that code decides. Only a plain word that is also a function ("how many times does it retry
+        # by default?") does not settle a question about a setting
+        setting = _SETTING.search(subject) and not any(re.search(r"[A-Z_.]", n) for n in known)
+        values = self.exact_source.values(subject, only_named=bool(known) and not setting)
+        primary_chunks = named + values + self.exact_source.definitions(subject, found) + self.exact_source.restore(primary_chunks, seen, subject)
+        expanded_chunks = self.exact_source.restore(expanded_chunks, seen, subject)
+
         # ── 5. Context building ───────────────────────────────────────
-        context = self.context_builder.build(
-            processed_query, primary_chunks, expanded_chunks, session
-        )
+        cancellation.check()
+        context = self.context_builder.build(processed_query, primary_chunks, expanded_chunks)
 
         # ── 5b. Context compression (new) ─────────────────────────────
         context_text = context.context_text
+        conversation_history = ""
         if self.compressor:
-            compressed_chunks, history_text = self.compressor.compress(
+            compressed_chunks, _ = self.compressor.compress(
                 chunks=primary_chunks + expanded_chunks,
                 query_text=processed_query.cleaned,
-                conversation=session,
                 token_budget=5000,
             )
             # Rebuild context_text from compressed chunks
@@ -288,17 +334,24 @@ class RAGPipeline:
             if compressed_context_text:
                 context_text = compressed_context_text
 
+        # A follow-up comes with the questions before it, never with the answers: an earlier answer can be wrong, and a small
+        # model repeats it instead of reading the code.  A question that stands alone comes without either.
+        asked = question
+        if processed_query.standalone:
+            conversation_history = "\n".join(f"Earlier question: {t.question}" for t in session.turns[-3:])
+            asked = f"{question}\n(What it refers to, from the earlier questions: {processed_query.standalone})"
+
         # ── 6. Prompt engineering (PromptEngine) ──────────────────────
         primary_language = self.repo_metadata.get('repo', {}).get(
             'primary_language', 'Python'
         )
         detected_patterns = self._format_patterns()
-        conversation_history = getattr(context, '_history_text', '')
+        facts = self.exact_source.facts(subject)
 
         if self.prompt_engine:
             system_prompt, user_message = self.prompt_engine.build(
                 query_type=processed_query.query_type.value,
-                question=question,
+                question=asked,
                 code_context=context_text,
                 repo_owner=self.repo_owner,
                 repo_name=self.repo_name,
@@ -306,17 +359,21 @@ class RAGPipeline:
                 detected_patterns=detected_patterns,
                 conversation_history=conversation_history,
                 is_multi_hop=processed_query.is_multi_hop,
+                facts=facts,
+                exceptions=self.exact_source.exceptions(subject),
+                known=known,
+                value="\n\n".join(v.content for v in values),
             )
         else:
             # Fallback to original prompt building
             system_prompt = self._build_system_prompt(context)
-            user_message   = self._build_user_message(question, processed_query)
+            user_message   = self._build_user_message(asked, processed_query)
 
         # ── 7. LLM generation (ModelRouter or direct) ─────────────────
         # Check LLM cache first
         raw_answer = None
         if self.cache:
-            raw_answer = self.cache.get_llm(system_prompt, user_message)
+            raw_answer = self.cache.get_llm(system_prompt, user_message, model_id)
             if raw_answer:
                 logger.debug("LLM cache HIT")
 
@@ -326,22 +383,26 @@ class RAGPipeline:
                     task="final_answer",
                     system_prompt=system_prompt,
                     user_message=user_message,
+                    temperature=0.0,             # the same question about the same code gets the same answer
                 )
             else:
                 raw_answer = self.llm_client.generate(system_prompt, user_message)
 
             # Cache the LLM response (deterministic temperature path)
             if self.cache and raw_answer:
-                self.cache.set_llm(system_prompt, user_message, raw_answer)
+                self.cache.set_llm(system_prompt, user_message, raw_answer, model_id)
 
         response_time = time.time() - t_start
+        cancellation.check()
 
         # ── 8. Faithfulness guard (FaithfulnessGuard) ─────────────────
         if self.faithfulness_guard and raw_answer and not skip_faithfulness:
             guard_report = self.faithfulness_guard.verify(
                 answer=raw_answer,
-                context_text=context_text,
+                context_text=f"{context_text}\n\n{facts}" if facts else context_text,
                 skip_nli=False,
+                question=subject,
+                known=known,
             )
             if guard_report.was_rewritten:
                 logger.warning(
@@ -349,14 +410,13 @@ class RAGPipeline:
                 )
             raw_answer = guard_report.final_answer
 
+        which = self.exact_source.same_name(known)
+        if which and raw_answer and raw_answer != ABSTENTION_ANSWER:
+            raw_answer = f"{raw_answer}\n\n{which}"
+
         # ── 9. Format response ────────────────────────────────────────
         model_info = self.llm_client.get_model_info()
-        if self.model_router:
-            # Report the actually-used model from router
-            last_trace = self.model_router.tracker.calls_by_task
-            model_name = f"router/{model_info['model_name']}"
-        else:
-            model_name = f"{model_info['provider']}/{model_info['model_name']}"
+        model_name = f"{model_info['provider']}/{model_info['model_name']}"
 
         response = self.formatter.format(
             question=question,
@@ -371,14 +431,15 @@ class RAGPipeline:
         )
 
         # ── 10. Save to conversation + cache ──────────────────────────
+        cancellation.check()                                    # a stopped question leaves nothing for a later one to refer to
         self.conversation_manager.add_turn(
             session_id, response, [c.chunk_id for c in primary_chunks]
         )
 
-        if self.cache:
+        if self.cache and first_question:
             try:
                 import dataclasses
-                self.cache.set_query(question, dataclasses.asdict(response))
+                self.cache.set_query(cache_key, dataclasses.asdict(response))
             except Exception:
                 pass  # non-critical
 
@@ -441,16 +502,9 @@ class RAGPipeline:
     
     def _format_patterns(self) -> str:
         """Format detected architectural patterns."""
-        if not self.patterns or 'detected_patterns' not in self.patterns:
-            return "None detected"
-        
-        detected = self.patterns['detected_patterns']
-        if not detected:
-            return "None detected"
-        
-        # Format as comma-separated list
-        pattern_names = [p['pattern'] for p in detected]
-        return ", ".join(pattern_names)
+        # the parser writes a list; an older layout had it under a key
+        found = self.patterns.get("detected_patterns", []) if isinstance(self.patterns, dict) else self.patterns
+        return ", ".join(p["pattern"] for p in found or [] if p.get("confidence", 1.0) >= MIN_PATTERN_CONFIDENCE)
     
     def new_session(self) -> str:
         """

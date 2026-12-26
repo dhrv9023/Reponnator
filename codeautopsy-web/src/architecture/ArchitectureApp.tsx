@@ -18,8 +18,38 @@ import DetailsPanel from './DetailsPanel';
 import { filterEdge, layoutView } from './layout';
 import Rail, { type Filters } from './Rail';
 import SearchBox from './SearchBox';
+import KeyFiles from './KeyFiles';
+import Overview from './Overview';
 import type { ArchitectureView, Layer, SearchHit, Selection, ViewEdge, ViewName, ViewNode, ViewQuery } from './types';
 import './architecture.css';
+
+/** The four screens. Overview is the default; the older diagrams live in the Dependency Explorer (components, context, deployment) and in Application Flow (flow). */
+type Tab = 'overview' | 'flow' | 'files' | 'explorer';
+const TABS: { id: Tab; label: string; question: string }[] = [
+  { id: 'overview', label: 'Overview', question: 'How is this repository built?' },
+  { id: 'flow', label: 'Application Flow', question: 'How does the application work?' },
+  { id: 'files', label: 'Key Files', question: 'Which files make the application work?' },
+  { id: 'explorer', label: 'Dependency Explorer', question: 'Detailed structure: components, files, symbols, systems, deployment' },
+];
+const EXPLORER_VIEWS = VIEWS.filter((v) => v.id !== 'flow');
+
+function tabFromUrl(): Tab {
+  const p = new URLSearchParams(window.location.search);
+  const arch = p.get('arch');
+  if (arch === 'files' || arch === 'overview' || arch === 'flow') return arch;
+  if (arch === 'components' || arch === 'context' || arch === 'deployment' || p.get('node') || p.get('edge')) return 'explorer';
+  return 'overview';
+}
+const fileFromUrl = () => new URLSearchParams(window.location.search).get('file');
+const roleFromUrl = () => new URLSearchParams(window.location.search).get('role') ?? '';
+
+function writeTab(tab: Tab, repoKey: string, file: string | null = null, role = '') {
+  const p = new URLSearchParams({ view: 'architecture', repo: repoKey, arch: tab });
+  if (tab === 'files' && file) p.set('file', file);
+  if (tab === 'files' && role) p.set('role', role);
+  const url = `${window.location.pathname}?${p}`;
+  if (url !== window.location.pathname + window.location.search) window.history.pushState({ view: 'architecture', repo: repoKey }, '', url);
+}
 
 const NO_FILTERS: Filters = { hidden: new Set(), established: true, inferred: true };
 
@@ -31,9 +61,11 @@ function readUrl(): ViewQuery {
   return { view, expanded: expanded.length ? expanded.sort() : null, entry: view === 'flow' ? p.get('entry') : null, layer: view === 'deployment' && (layer === 'runtime' || layer === 'automation') ? layer : null };
 }
 
-/** The node a link asks to select, if any. */
-function urlNode(): string | null {
-  return new URLSearchParams(window.location.search).get('node');
+/** The node or relationship a link asks to select, if any. */
+function urlSelection(): Selection {
+  const p = new URLSearchParams(window.location.search);
+  const node = p.get('node'), edge = p.get('edge');
+  return node ? { kind: 'node', id: node } : edge ? { kind: 'edge', id: edge } : null;
 }
 
 function writeUrl(q: ViewQuery, repoKey: string) {
@@ -51,16 +83,20 @@ export default function ArchitectureApp({ repoKey }: { repoKey: string }) {
   const [view, setView] = useState<ArchitectureView | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selection, setSelection] = useState<Selection>(() => { const n = urlNode(); return n ? { kind: 'node', id: n } : null; });
+  const [selection, setSelection] = useState<Selection>(urlSelection);
   const [found, setFound] = useState<SearchHit | null>(null);
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [anchor, setAnchor] = useState<string | null>(null);
   const [railOpen, setRailOpen] = useState(false);
   const [reload, setReload] = useState(0);
+  const [tab, setTab] = useState<Tab>(tabFromUrl);
+  const [file, setFile] = useState<string | null>(fileFromUrl);
+  const [role, setRole] = useState(roleFromUrl);
   const canvas = useRef<CanvasHandle>(null);
-  const reveal = useRef<string | null>(urlNode());
+  const reveal = useRef<string | null>(new URLSearchParams(window.location.search).get('node'));
 
   useEffect(() => {
+    if (tab === 'overview' || tab === 'files') { setLoading(false); return; }      // the diagram is loaded only when a diagram screen is open
     let live = true;
     setLoading(true);
     apiClient.getArchitecture(repoKey, query).then(
@@ -77,15 +113,16 @@ export default function ArchitectureApp({ repoKey }: { repoKey: string }) {
       },
     );
     return () => { live = false; };
-  }, [repoKey, query, reload]);
+  }, [repoKey, query, reload, tab]);
 
   useEffect(() => {
-    const back = () => { const n = urlNode(); reveal.current = n; setSelection(n ? { kind: 'node', id: n } : null); setQuery(readUrl()); };
+    const back = () => { const s = urlSelection(); reveal.current = s?.kind === 'node' ? s.id : null; setSelection(s); setQuery(readUrl()); setTab(tabFromUrl()); setFile(fileFromUrl()); setRole(roleFromUrl()); };
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);
   }, []);
 
   const go = useCallback((q: ViewQuery, select: Selection = null) => {
+    setTab(q.view === 'flow' ? 'flow' : 'explorer');
     writeUrl(q, repoKey);
     setSelection(select);
     setFound(null);
@@ -94,6 +131,13 @@ export default function ArchitectureApp({ repoKey }: { repoKey: string }) {
     setQuery(q);
     setRailOpen(false);
   }, [repoKey]);
+
+  const openTab = (t: Tab, f: string | null = null, r = '') => {
+    if (t === 'flow') { go({ view: 'flow', expanded: null, entry: null, layer: null }); return; }
+    if (t === 'explorer') { go({ view: query.view === 'flow' ? 'components' : query.view, expanded: null, entry: null, layer: null }); return; }
+    setTab(t); setFile(f); setRole(r); setSelection(null);
+    writeTab(t, repoKey, f, r);
+  };
 
   const toggle = useCallback((n: ViewNode) => {
     if (!view) return;
@@ -118,25 +162,39 @@ export default function ArchitectureApp({ repoKey }: { repoKey: string }) {
     if (view && reveal.current && view.nodes.some((n) => n.id === reveal.current)) { const id = reveal.current; reveal.current = null; requestAnimationFrame(() => canvas.current?.centre(id)); }
   }, [view, layout]);
 
-  const snap = view?.meta.snapshot;
+  const tabs = useRef<HTMLDivElement>(null);
+  useEffect(() => { const t = tabs.current?.querySelector<HTMLElement>('[aria-selected="true"]'); if (t && tabs.current) tabs.current.scrollLeft = t.offsetLeft - 24; }, [tab]);      // narrow screens scroll the tabs
+
+  const snap = tab === 'flow' || tab === 'explorer' ? view?.meta.snapshot : undefined;
   return (
     <div className="ar-root">
       <header className="ar-top">
-        <div className="ar-tabs" role="tablist" aria-label="Architecture views">
-          {VIEWS.map((v) => <button key={v.id} type="button" role="tab" aria-selected={query.view === v.id} title={v.question} onClick={() => go({ view: v.id, expanded: null, entry: null, layer: null })}>{v.label}</button>)}
+        <div className="ar-tabs" ref={tabs} role="tablist" aria-label="Architecture views">
+          {TABS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} title={t.question} onClick={() => openTab(t.id)}>{t.label}</button>)}
         </div>
         <SearchBox repoKey={repoKey} onPick={pick} />
-        {snap && (
-          <p className="ar-commit">{view.meta.owner}/{view.meta.name}{' '}
+        {snap && view && (
+          <p className="ar-commit">commit{' '}
             {snap.pinned && snap.commit_sha ? <a className="mono" href={`${snap.url}/tree/${snap.commit_sha}`} target="_blank" rel="noopener noreferrer" title={`Analysed at commit ${snap.commit_sha}`}>{snap.commit_sha.slice(0, 10)}</a> : <span className="ar-unpinned">commit not recorded</span>}
           </p>
         )}
       </header>
-      {view && <p className="ar-statement">{view.meta.statement}</p>}
+      {tab === 'explorer' && (
+        <Headline title="Dependency Explorer" lead="Everything the analysis can draw." method={view?.meta.statement}>
+          <div className="ar-switch" role="tablist" aria-label="Explorer views">
+            {EXPLORER_VIEWS.map((v) => <button key={v.id} type="button" role="tab" aria-selected={query.view === v.id} title={v.question} onClick={() => go({ view: v.id, expanded: null, entry: null, layer: null })}>{v.label}</button>)}
+          </div>
+        </Headline>
+      )}
+      {tab === 'flow' && <Headline title="Application Flow" lead="What the code can reach from one entry point, not the order in which it runs."
+        method="Arrows are static relationships found in the source. Established arrows follow from the code by a fixed rule; inferred ones come from a heuristic and can be wrong. Where evidence stops, the flow stops." />}
+      {tab === 'files' && <Headline title="Key Files" lead="Files with a specific, evidenced role. Size and number of connections play no part." />}
       {snap?.warning && <p className="ar-banner">{snap.warning}</p>}
       {view && view.meta.blueprint_status === 'partial' && <p className="ar-banner">The analysis of this repository is incomplete, so parts can be missing here. Reasons are listed in the details.</p>}
 
-      {problem ? <ProblemScreen problem={problem} repoKey={repoKey} onRetry={() => setReload((n) => n + 1)} /> : (
+      {tab === 'overview' ? <Overview repoKey={repoKey} onOpen={(t, f, r) => openTab(t, f ?? null, r ?? '')} />
+        : tab === 'files' ? <KeyFiles repoKey={repoKey} file={file} role={role} onFile={(f) => { setFile(f); writeTab('files', repoKey, f, role); }} onRole={(r) => { setRole(r); writeTab('files', repoKey, file, r); }} />
+        : problem ? <ProblemScreen problem={problem} repoKey={repoKey} onRetry={() => setReload((n) => n + 1)} /> : (
         <div className={`ar-body ${railOpen ? 'rail-open' : ''}`}>
           {view && <Rail view={view} filters={filters} shown={edges.length} onFilters={setFilters} onEntry={(entry) => go({ view: 'flow', entry, expanded: null })} onLayer={(layer: Layer) => go({ view: 'deployment', layer })} />}
           <div className="ar-stage" aria-busy={loading}>
@@ -159,6 +217,18 @@ export default function ArchitectureApp({ repoKey }: { repoKey: string }) {
   );
 }
 
+/** Title of a screen, one line on what it shows, and the method behind it on request. */
+function Headline({ title, lead, method, children }: { title: string; lead: string; method?: string; children?: React.ReactNode }) {
+  return (
+    <div className="ar-headline">
+      <h1>{title}</h1>
+      {children}
+      <p>{lead}</p>
+      {method && <details><summary>How to read this</summary><p>{method}</p></details>}
+    </div>
+  );
+}
+
 function ProblemScreen({ problem, repoKey, onRetry }: { problem: Problem; repoKey: string; onRetry: () => void }) {
   const { pollJobStatus, stopPolling } = useJobPoller();
   const [step, setStep] = useState<string | null>(null);
@@ -173,7 +243,7 @@ function ProblemScreen({ problem, repoKey, onRetry }: { problem: Problem; repoKe
       onRetry();
     } catch (e) { setFailed(e instanceof Error ? e.message : 'The analysis failed.'); } finally { setStep(null); }
   };
-  const title = { missing: 'This repository has not been ingested', rebuild: 'The architecture has to be rebuilt', offline: 'The backend does not answer', other: 'The architecture could not be loaded' }[problem.kind];
+  const title = { missing: 'This repository has not been analysed', rebuild: 'The architecture has to be rebuilt', offline: 'The backend does not answer', other: 'The architecture could not be loaded' }[problem.kind];
   return (
     <div className="ar-empty" role="alert">
       <h2>{title}</h2>

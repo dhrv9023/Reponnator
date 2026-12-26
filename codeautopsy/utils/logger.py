@@ -10,6 +10,7 @@ Usage:
 """
 
 import logging
+import os
 import sys
 from pathlib import Path
 from typing import Optional
@@ -128,6 +129,14 @@ def release_log_file(log_file: Path) -> None:
     fh.close()
     if _active_log_file == log_file:
         _active_log_file = None
+
+
+def release_log_files_under(folder: Path) -> None:
+    """Close every open log file inside *folder* (Windows cannot delete an open file)."""
+    target = os.path.normcase(os.path.realpath(folder))
+    for path_str in list(_file_handlers):
+        if os.path.normcase(os.path.realpath(os.path.dirname(path_str))) == target:
+            release_log_file(Path(path_str))
 
 
 def configure_for_repo(repo_folder: Path) -> None:

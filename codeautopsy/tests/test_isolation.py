@@ -56,6 +56,22 @@ def test_writes_to_a_protected_folder_are_refused_before_they_happen(decoy, atte
     assert (decoy / "repos" / "keep.txt").read_text(encoding="utf-8") == "original" and not (decoy / "jobs.db").exists() and not (decoy / "new_dir").exists()
 
 
+def test_vector_store_on_a_protected_folder_is_refused(decoy):
+    from chunking.vector_store import VectorStore
+    before = len(BLOCKED)
+    with pytest.raises(PermissionError, match="test isolation"):
+        VectorStore(str(decoy / "chroma_db"))
+    assert len(BLOCKED) == before + 1
+    BLOCKED.pop()
+    assert not (decoy / "chroma_db").exists()
+
+
+def test_answer_cache_and_llm_keys_are_isolated():
+    from rag import cache_layer
+    assert os.path.abspath(cache_layer.CACHE_DIR).startswith(str(config.DATA_ROOT))
+    assert not any(os.environ.get(k) for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GROQ_API_KEY"))
+
+
 def test_reading_a_protected_folder_is_allowed(decoy):
     assert (decoy / "repos" / "keep.txt").read_text(encoding="utf-8") == "original"
     before = len(BLOCKED)

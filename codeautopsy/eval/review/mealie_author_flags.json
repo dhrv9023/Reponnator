@@ -1,0 +1,22 @@
+{
+ "m01": "BcryptHasher is the production hasher; get_hasher returns FakeHasher under TESTING. Is grade 1 right for BcryptHasher.verify?",
+ "m04": "The proposed answer says 'otherwise notes must match'. In the code notes are compared only when the items have no food_id. Likely needs an edit.",
+ "m10": "The wording 'reset locked users task' is close to both the task and the service method; both are graded 2.",
+ "m14": "Shares CredentialsProvider.authenticate with dev question m13 (and m19).",
+ "m16": "WRONG LINE: the anchor 'Request body is too large' first occurs at line 9, in BodyTooLargeError, not in BodySizeLimitMiddleware._reject (lines 63-65). Correct with edits: anchor on a line inside _reject. ",
+ "m18": "The proposed answer says 'hourly or daily'. start_scheduler registers purge_password_reset_tokens as a DAILY job, and that registration is not referenced. Likely needs an edit.",
+ "m20": "run_hourly and run_minutely are not referenced; decide whether 'which maintenance jobs' needs them.",
+ "m21": "WebhookEventListener.publish_to_subscribers, the link between dispatch and publisher, is not referenced. Likely a missing reference.",
+ "m23": "WRONG LINE: the anchor first occurs at line 248, in parse_recipe_url, not in parse_recipe_url_bulk (lines 524-538). The docstring is copied between the two routes. Correct with edits: anchor on a line unique to the bulk route.",
+ "m26": "The grade 2 reference in routes/__init__.py is module-level code, so it is matched to that file's summary chunks, not to a symbol.",
+ "m29": "The SQLITE_MIGRATE_JOURNAL_WAL setting in core/settings/settings.py is not referenced.",
+ "m36": "The DB_ENGINE setting and the call to db_provider_factory in settings.py are not referenced.",
+ "m37": "LDAPProvider itself is not referenced.",
+ "m38": "'Application secrets' is broad: SMTP, LDAP and OIDC passwords are typed MaskedNoneString and masked rather than excluded. The answer and references do not cover that.",
+ "m40": "Incomplete and partly wrong: IntegrityError is SQLAlchemy's, not custom, and RecipeController._error_message also translates RateLimitError, VideoDownloadError, OpenAIServiceError and others. Ambiguous question.",
+ "m43": "'Added in' means source order; Starlette runs middleware in the reverse order. Check the wording.",
+ "m46": "Searched all indexed files for payment, billing, stripe, credit card, premium: nothing.",
+ "m47": "Searched all indexed files for celery, redis, broker: only 'celery' as a vegetable in a locale test.",
+ "m48": "Searched all indexed files for graphql, graphene, strawberry: nothing.",
+ "m49": "Searched all indexed files for totp, two factor, 2fa, mfa, one time pass: nothing. The frontend is not in this snapshot."
+}

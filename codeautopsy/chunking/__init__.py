@@ -29,7 +29,8 @@ class ChunkType(Enum):
     FILE_SUMMARY     = "file_summary"
     IMPORT_CONTEXT   = "import_context"
     FUNCTION_SUBCHUNK = "function_subchunk"
-    MODULE_CONTEXT   = "module_context"
+    MODULE_CONTEXT   = "module_context"     # module-level statements (chunking/structure.py)
+    CLASS_CONTEXT    = "class_context"      # class-body statements (chunking/structure.py)
 
 
 # ===========================================================================
@@ -90,6 +91,10 @@ class CodeChunk:
     subchunk_index:         Optional[int] = None   # 0, 1, 2…
     total_subchunks:        Optional[int] = None
     overlap_with_previous:  bool          = False
+
+    # Structure chunks (chunking/structure.py)
+    defined_symbols: list[str] = dataclasses.field(default_factory=list)  # names assigned in the chunk
+    redacted:        bool      = False                                    # a credential literal was masked
 
     # Embedding (populated by embedder)
     embedding:       Optional[list[float]] = None

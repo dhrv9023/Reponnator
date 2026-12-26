@@ -22,6 +22,7 @@ from typing import Optional
 from utils.logger import get_logger
 import config
 from chunking import ChunkType, CodeChunk
+from chunking.structure import structure_chunks
 from parsing import ParsedFile, ParsedFunction, ParsedClass, ParsedImport
 
 logger = get_logger(__name__)
@@ -52,9 +53,12 @@ class Chunker:
         parsed_file: ParsedFile,
         repo_owner: str,
         repo_name: str,
+        source: Optional[str] = None,
     ) -> list[CodeChunk]:
         """
         Create all chunk types for one parsed source file.
+
+        With ``source``, module-level and class-body statements get chunks too (chunking/structure.py).
 
         Returns a list of CodeChunks in this order:
           function/method chunks → class summary chunks →
@@ -114,6 +118,13 @@ class Chunker:
                     "Failed to create import context for %s: %s",
                     parsed_file.file_path, exc,
                 )
+
+        # STEP 5 — Code outside functions: fields, assignments, registration calls
+        if source is not None:
+            try:
+                chunks.extend(structure_chunks(source, parsed_file, repo_owner, repo_name))
+            except Exception as exc:  # noqa: BLE001
+                logger.error("Failed to create structure chunks for %s: %s", parsed_file.file_path, exc)
 
         return chunks
 

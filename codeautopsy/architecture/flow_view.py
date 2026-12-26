@@ -16,12 +16,13 @@ the order in the text, which is usually, but not necessarily, the order of execu
 
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict, deque
 from typing import Iterable, Optional
 
 from architecture import models as V
 from architecture.errors import UnknownItemError
-from architecture.support import REASONS, Canvas, Index, Satellites, base_meta, clean
+from architecture.support import HELPER_DIRS, REASONS, Canvas, Index, Satellites, base_meta, clean
 from blueprint.models import EntryPoint, Relationship
 
 STATEMENT = "Static reconstruction based on source-code evidence. It shows calls that are written in the code, not an observed execution: conditions, loops, exceptions and dynamic dispatch decide what really runs."
@@ -95,7 +96,8 @@ def entry_options(g: Graph) -> list[V.EntryOption]:
 
 def default_entry(options: list[V.EntryOption]) -> Optional[str]:
     """The verified entry point that reaches the most systems, then the most functions; the list order breaks ties."""
-    return max(options, key=lambda o: (o.verified, o.reaches, o.functions)).id if options else None
+    # a helper script is a poorer first example of the application than its server or interface: it only breaks ties
+    return max(options, key=lambda o: (o.verified, o.context == "application", not HELPER_DIRS.search(o.file), o.reaches, o.functions)).id if options else None
 
 
 def build(ix: Index, entry: Optional[str] = None, expanded: Optional[Iterable[str]] = None) -> V.View:

@@ -55,11 +55,16 @@ def strength(confidence: float, resolution: str = "established") -> str:
     return "Strong source evidence" if confidence >= 0.85 else "Partial source evidence" if confidence >= 0.5 else "Weak evidence"
 
 
+#: Directories of helper scripts and examples: they are application code only in a weak sense.  Used to order files and to choose a first flow example.
+HELPER_DIRS = re.compile(r"(^|/)(scripts?|tools?|bin|examples?)(/|$)", re.I)
+
+
 class Index:
     """Lookups over one blueprint."""
 
     def __init__(self, bp: RepoBlueprint, findings: Optional[dict[str, list[dict]]] = None):
         self.bp = bp
+        self.memo: dict[str, object] = {}          # derived pages (key files, overview), valid as long as this Index lives; a new blueprint builds a new Index
         self.findings = findings or {}          # Phase 2 findings by category, only if their digest matches the blueprint (registry.load_index)
         self.components = {c.id: c for c in bp.components}
         self.children: dict[str, list[str]] = defaultdict(list)

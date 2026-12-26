@@ -199,11 +199,11 @@ def test_loader_without_networkx_matches_networkx(monkeypatch, data_dir):
     assert without.get_callees("main") == ["load_config"]
 
 
-_REAL = Path(__file__).resolve().parent.parent / "data/repos/pallets__itsdangerous/parsed/call_graph.json"
+def test_real_ingested_repo_graph_is_nonempty_and_matches_file(itsdangerous_repo):
+    from parsing.parse_orchestrator import parse_repository
 
-
-@pytest.mark.skipif(not _REAL.exists(), reason="itsdangerous not ingested locally")
-def test_real_ingested_repo_graph_is_nonempty_and_matches_file():
+    parse_repository(itsdangerous_repo, force_reparse=True)
+    _REAL = itsdangerous_repo / "parsed" / "call_graph.json"
     data = json.loads(_REAL.read_text(encoding="utf-8"))
     expected = {(e["caller_qualified"], e["callee_resolved"]) for e in data["edges"]
                 if e["is_resolved"] and e["callee_resolved"]}

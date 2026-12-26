@@ -7,7 +7,11 @@
    "routes": true,
    "api_links": true,
    "sheet_problems": 0,
-   "facts": 11
+   "facts": 12,
+   "components": {
+    "missing": [],
+    "not_a_directory": []
+   }
   },
   "web_app": {
    "discrepancies": true,
@@ -16,7 +20,11 @@
    "routes": true,
    "api_links": true,
    "sheet_problems": 0,
-   "facts": 20
+   "facts": 20,
+   "components": {
+    "missing": [],
+    "not_a_directory": []
+   }
   },
   "monorepo": {
    "discrepancies": true,
@@ -25,7 +33,11 @@
    "routes": true,
    "api_links": true,
    "sheet_problems": 0,
-   "facts": 21
+   "facts": 21,
+   "components": {
+    "missing": [],
+    "not_a_directory": []
+   }
   },
   "external_http": {
    "discrepancies": true,
@@ -34,7 +46,11 @@
    "routes": true,
    "api_links": true,
    "sheet_problems": 0,
-   "facts": 19
+   "facts": 19,
+   "components": {
+    "missing": [],
+    "not_a_directory": []
+   }
   },
   "queue": {
    "discrepancies": true,
@@ -43,7 +59,24 @@
    "routes": true,
    "api_links": true,
    "sheet_problems": 0,
-   "facts": 20
+   "facts": 20,
+   "components": {
+    "missing": [],
+    "not_a_directory": []
+   }
+  },
+  "database": {
+   "discrepancies": true,
+   "stores": true,
+   "services": true,
+   "routes": true,
+   "api_links": true,
+   "sheet_problems": 0,
+   "facts": 15,
+   "components": {
+    "missing": [],
+    "not_a_directory": []
+   }
   },
   "misleading_readme": {
    "discrepancies": true,
@@ -52,19 +85,23 @@
    "routes": true,
    "api_links": true,
    "sheet_problems": 0,
-   "facts": 19
+   "facts": 19,
+   "components": {
+    "missing": [],
+    "not_a_directory": []
+   }
   }
  },
  "layer_a": {
-  "unknown fact id: reject (expected reject)": 6,
-  "invented technology: reject (expected reject)": 6,
-  "invented number: reject (expected reject)": 6,
-  "intention language: reject (expected reject)": 6,
-  "unlabelled inference: reject (expected reject)": 6,
-  "fact restated: pass (expected pass)": 6,
-  "documented as observed: reject (expected reject)": 6,
-  "documented, attributed: pass (expected pass)": 6,
-  "unknown stated: pass (expected pass)": 6
+  "unknown fact id: reject (expected reject)": 7,
+  "invented technology: reject (expected reject)": 7,
+  "invented number: reject (expected reject)": 7,
+  "intention language: reject (expected reject)": 7,
+  "unlabelled inference: reject (expected reject)": 7,
+  "fact restated: pass (expected pass)": 7,
+  "documented as observed: reject (expected reject)": 7,
+  "documented, attributed: pass (expected pass)": 7,
+  "unknown stated: pass (expected pass)": 7
  },
  "required": {
   "library": {
@@ -119,6 +156,16 @@
    "weak_points": 3,
    "status": "facts_only"
   },
+  "database": {
+   "must_cover": [
+    "verdict.totals"
+   ],
+   "covered": [
+    "verdict.totals"
+   ],
+   "weak_points": 4,
+   "status": "facts_only"
+  },
   "misleading_readme": {
    "must_cover": [
     "choices.discrepancy",
@@ -133,6 +180,217 @@
    "weak_points": 3,
    "status": "facts_only"
   }
+ },
+ "stories": {
+  "library": {
+   "status": "complete",
+   "empty_sections": [],
+   "claims": 12,
+   "rejected": 0,
+   "types": {
+    "documented": 3,
+    "observed": 6,
+    "not_established": 3
+   },
+   "invalid_references": 0,
+   "failures": {
+    "provider error": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    },
+    "invalid JSON twice": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    },
+    "timeout": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    }
+   }
+  },
+  "web_app": {
+   "status": "complete",
+   "empty_sections": [],
+   "claims": 20,
+   "rejected": 0,
+   "types": {
+    "documented": 2,
+    "observed": 15,
+    "not_established": 3
+   },
+   "invalid_references": 0,
+   "failures": {
+    "provider error": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    },
+    "invalid JSON twice": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    },
+    "timeout": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    }
+   }
+  },
+  "monorepo": {
+   "status": "complete",
+   "empty_sections": [],
+   "claims": 21,
+   "rejected": 0,
+   "types": {
+    "documented": 2,
+    "observed": 15,
+    "not_established": 4
+   },
+   "invalid_references": 0,
+   "failures": {
+    "provider error": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    },
+    "invalid JSON twice": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    },
+    "timeout": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    }
+   }
+  },
+  "external_http": {
+   "status": "complete",
+   "empty_sections": [],
+   "claims": 19,
+   "rejected": 0,
+   "types": {
+    "documented": 3,
+    "observed": 14,
+    "not_established": 2
+   },
+   "invalid_references": 0,
+   "failures": {
+    "provider error": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    },
+    "invalid JSON twice": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    },
+    "timeout": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    }
+   }
+  },
+  "queue": {
+   "status": "complete",
+   "empty_sections": [],
+   "claims": 20,
+   "rejected": 0,
+   "types": {
+    "documented": 2,
+    "observed": 13,
+    "not_established": 5
+   },
+   "invalid_references": 0,
+   "failures": {
+    "provider error": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    },
+    "invalid JSON twice": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    },
+    "timeout": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    }
+   }
+  },
+  "database": {
+   "status": "complete",
+   "empty_sections": [],
+   "claims": 15,
+   "rejected": 0,
+   "types": {
+    "documented": 2,
+    "observed": 8,
+    "not_established": 5
+   },
+   "invalid_references": 0,
+   "failures": {
+    "provider error": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    },
+    "invalid JSON twice": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    },
+    "timeout": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    }
+   }
+  },
+  "misleading_readme": {
+   "status": "complete",
+   "empty_sections": [],
+   "claims": 19,
+   "rejected": 0,
+   "types": {
+    "documented": 3,
+    "observed": 12,
+    "not_established": 4
+   },
+   "invalid_references": 0,
+   "failures": {
+    "provider error": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    },
+    "invalid JSON twice": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    },
+    "timeout": {
+     "status": "facts_only",
+     "model_claims": 0,
+     "error_recorded": true
+    }
+   }
+  }
+ },
+ "misleading_readme_claims": {
+  "The code stores its entries in PostgreSQL.": "rejected",
+  "The code caches balances in Redis.": "rejected",
+  "Ledger is deployed on Kubernetes.": "rejected",
+  "The sqlite3 client with the SQLite engine encrypts every entry.": "kept"
  },
  "data_folder": "temporary (removed)"
 }

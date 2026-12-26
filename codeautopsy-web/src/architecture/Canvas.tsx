@@ -26,6 +26,12 @@ interface Props {
 
 const MIN = 0.12, MAX = 2.5;
 const BAR = 60;             // kept free at the bottom for the zoom buttons
+/** Left edge for the first picture on a phone: the topmost box in the middle, never leaving a gap at the left. */
+const startX = (layout: Layout, width: number) => {
+  const top = [...layout.rects.values()].sort((a, b) => a.y - b.y || a.x - b.x)[0];
+  return top ? Math.min(12, width / 2 - (top.x + top.w / 2) * SMALL_SCREEN) : 12;
+};
+const SMALL_SCREEN = 0.72;  // smallest first zoom on a phone
 const clamp = (k: number) => Math.min(MAX, Math.max(MIN, k));
 
 const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ nodes, edges, layout, selection, fitKey, anchor, onSelect, onToggle }, ref) {
@@ -36,10 +42,12 @@ const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ nodes, edges, l
   const moved = useRef(false);
   const previous = useRef<{ key: string; layout: Layout } | null>(null);
 
-  const fit = useCallback(() => {
+  /** Shows the whole picture. `readable`: on a small screen start at a size that can be read, from the top left, and let the user pan. */
+  const fit = useCallback((readable = false) => {
     const r = box.current?.getBoundingClientRect();
     if (!r || !r.width || !layout.width) return;
     const k = Math.min(1.15, clamp(Math.min((r.width - 64) / layout.width, (r.height - 32 - BAR) / layout.height)));
+    if (readable && r.width < 700 && k < SMALL_SCREEN) { setT({ k: SMALL_SCREEN, x: startX(layout, r.width), y: 20 }); return; }
     setT({ k, x: (r.width - layout.width * k) / 2, y: Math.max(32, (r.height - BAR - layout.height * k) / 2) });
   }, [layout]);
 
@@ -54,14 +62,14 @@ const Canvas = forwardRef<CanvasHandle, Props>(function Canvas({ nodes, edges, l
     const r = box.current?.getBoundingClientRect(), n = layout.rects.get(id);
     if (r && n) setT((o) => { const k = Math.max(o.k, 0.75); return { k, x: r.width / 2 - (n.x + n.w / 2) * k, y: r.height / 2 - (n.y + Math.min(n.h, 200) / 2) * k }; });
   }, [layout]);
-  useImperativeHandle(ref, () => ({ fit, zoom: (f) => zoomAt(f), centre }), [fit, zoomAt, centre]);
+  useImperativeHandle(ref, () => ({ fit: () => fit(), zoom: (f) => zoomAt(f), centre }), [fit, zoomAt, centre]);
 
   useLayoutEffect(() => {
     const before = previous.current;
     previous.current = { key: fitKey, layout };
     const a = anchor && before?.layout.rects.get(anchor), b = anchor && layout.rects.get(anchor);
     if (before && before.key === fitKey && a && b) setT((o) => ({ ...o, x: o.x + (a.x - b.x) * o.k, y: o.y + (a.y - b.y) * o.k }));
-    else if (!before || before.key !== fitKey || before.layout !== layout) fit();
+    else if (!before || before.key !== fitKey || before.layout !== layout) fit(true);
   }, [layout, fitKey, anchor, fit]);
 
   useEffect(() => {

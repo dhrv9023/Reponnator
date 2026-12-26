@@ -40,6 +40,9 @@ _FILES_SUBDIR      = "files"
 # Maximum path component length (conservatively safe for all platforms)
 _MAX_PATH_COMPONENT_LEN: int = 200
 
+# The end of the name of a folder that an earlier fetch was renamed to
+_OLDER_COPY = re.compile(r"__(?:\d{4}-\d{2}-\d{2}T[0-9-]+(?:_\d+)?|unknown)$")
+
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -77,7 +80,15 @@ def save_fetch_result(result: FetchResult, data_dir: Optional[Path] = None) -> P
     configure_for_repo(repo_folder)
 
     # Save each fetched file
-    _save_code_files(result.files, files_dir)
+    unsaved = _save_code_files(result.files, files_dir)
+    if unsaved:
+        # listed as skipped, not as fetched: reading them later would show another file's content, or nothing
+        gone = {s.path for s in unsaved}
+        result.files = [f for f in result.files if f.path not in gone]
+        result.skipped_files = [*result.skipped_files, *unsaved]
+        result.total_files_fetched = len(result.files)
+        result.total_files_skipped += len(unsaved)
+        result.warnings = [*result.warnings, f"{len(unsaved)} file(s) have a name that this computer cannot store next to the others."]
 
     # Write manifest
     _write_manifest(result, repo_folder)
@@ -109,6 +120,35 @@ def load_manifest(repo_folder: Path) -> dict[str, Any]:
         return json.load(fh)
 
 
+def holds_version(manifest: dict[str, Any], branch: Optional[str] = None, ref_path: Optional[str] = None) -> bool:
+    """
+    Whether the stored repository is the version that was asked for: this branch, tag or commit, or the default branch when none is named.
+
+    Without this check a link to another branch showed the code that was analysed first, as if it were that branch.
+    """
+    stored = (manifest.get("repo") or {}).get("branch") or ""
+    commit = (manifest.get("snapshot") or {}).get("commit_sha") or ""
+    if not branch and not ref_path:
+        default = manifest["repo"].get("default_branch") if manifest.get("repo") else None
+        return not default or stored == default                   # manifests from before this field: as before
+    parts = (ref_path or "").split("/")
+    names = [branch] if branch else ["/".join(parts[:n]) for n in range(1, len(parts) + 1)]
+    return any(n == stored or (len(n) >= 7 and commit.startswith(n.lower())) for n in names)
+
+
+def older_copies(repo_folder: Path) -> list[Path]:
+    """The folders that earlier fetches of this repository were renamed to (:func:`_rotate_existing`)."""
+    if not repo_folder.parent.is_dir():
+        return []
+    prefix = f"{repo_folder.name}__".lower()
+    return sorted(p for p in repo_folder.parent.iterdir()
+                  if p.is_dir() and p.name.lower().startswith(prefix) and is_older_copy(p.name))
+
+
+def is_older_copy(folder_name: str) -> bool:
+    return _OLDER_COPY.search(folder_name) is not None
+
+
 def list_fetched_repos(data_dir: Optional[Path] = None) -> list[dict[str, Any]]:
     """
     Enumerate all previously fetched repositories found in *data_dir*.
@@ -135,7 +175,7 @@ def list_fetched_repos(data_dir: Optional[Path] = None) -> list[dict[str, Any]]:
         if not entry.is_dir():
             continue
         # Skip rotated / timestamped backup folders
-        if re.search(r"__\d{4}-\d{2}-\d{2}T", entry.name):
+        if is_older_copy(entry.name):
             continue
         manifest_path = entry / _MANIFEST_FILENAME
         if not manifest_path.exists():
@@ -190,9 +230,8 @@ def _rotate_existing(repo_folder: Path) -> None:
         try:
             with manifest_path.open(encoding="utf-8") as fh:
                 data = json.load(fh)
-            ts = data.get("fetch_timestamp", "")
             # Make timestamp safe for filenames: remove colons
-            timestamp_suffix = ts.replace(":", "-").replace("Z", "")
+            timestamp_suffix = re.sub(r"[^0-9T-]", "-", data.get("fetch_timestamp", "").replace("Z", "")) or "unknown"
         except (json.JSONDecodeError, OSError):
             timestamp_suffix = datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H-%M-%S")
 
@@ -201,6 +240,13 @@ def _rotate_existing(repo_folder: Path) -> None:
 
     backup_name = f"{repo_folder.name}__{timestamp_suffix}"
     backup_path = repo_folder.parent / backup_name
+    for n in range(1, 1000):                                      # two fetches within a second, or two folders without a manifest
+        if not backup_path.exists():
+            break
+        if timestamp_suffix == "unknown":
+            timestamp_suffix = datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H-%M-%S")
+        backup_name = f"{repo_folder.name}__{timestamp_suffix}_{n}"
+        backup_path = repo_folder.parent / backup_name
     logger.info(
         "Existing fetch found at %s — rotating to %s.",
         repo_folder.name,
@@ -209,17 +255,27 @@ def _rotate_existing(repo_folder: Path) -> None:
     repo_folder.rename(backup_path)
 
 
-def _save_code_files(files: list[FetchedFile], files_dir: Path) -> None:
+def _save_code_files(files: list[FetchedFile], files_dir: Path) -> list[SkippedFile]:
     """
     Write all fetched file contents to the mirrored directory structure.
 
     Args:
         files:     List of :class:`FetchedFile` objects.
         files_dir: Root directory where the mirrored repo tree will be created.
+
+    Returns:
+        The files that could not be stored under their own name.  Every reader opens ``files/<path>``, so a file under another
+        name is as good as lost, and on Windows ``a/u.py`` opens ``A/U.py``.
     """
     saved = 0
+    unsaved: list[SkippedFile] = []
     for fetched_file in files:
         dest_path = _safe_destination(files_dir, fetched_file.path)
+        if dest_path.relative_to(files_dir).as_posix() != fetched_file.path:
+            logger.warning("Not stored: %r would need another name here.", fetched_file.path)
+            unsaved.append(SkippedFile(path=fetched_file.path, size_bytes=fetched_file.size_bytes,
+                                       reason="its name cannot be stored on this computer, or differs from another file only in upper and lower case"))
+            continue
         try:
             dest_path.parent.mkdir(parents=True, exist_ok=True)
             dest_path.write_text(fetched_file.content, encoding="utf-8")
@@ -236,6 +292,7 @@ def _save_code_files(files: list[FetchedFile], files_dir: Path) -> None:
             logger.error("Failed to save %r: %s", fetched_file.path, exc)
 
     logger.info("Saved %d/%d code files to disk.", saved, len(files))
+    return unsaved
 
 
 def _safe_destination(files_dir: Path, repo_path: str) -> Path:
@@ -286,6 +343,9 @@ def _sanitise_path_component(component: str) -> str:
     Returns:
         Sanitised string safe for use as a directory or file name.
     """
+    if not component.strip(". "):          # ".", ".." and what Windows shortens to them would leave the folder
+        return "_"
+
     # Replace characters invalid on Windows (also covers most Unix edge cases)
     sanitised = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", component)
 
@@ -337,6 +397,7 @@ def _build_manifest(result: FetchResult) -> dict[str, Any]:
             "full_name":      f"{result.owner}/{result.repo_name}",
             "url":            f"https://github.com/{result.owner}/{result.repo_name}",
             "branch":         result.branch,
+            "default_branch": meta.get("default_branch"),
             "description":    meta.get("description", ""),
             "homepage":       meta.get("homepage", ""),
             "stars":          meta.get("stars", 0),

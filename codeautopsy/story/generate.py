@@ -58,7 +58,16 @@ def system_prompt() -> str:
     return SYSTEM.format(sections="\n".join(f'   "{sid}"  {n} {title}: {purpose}' for sid, n, title, purpose in SECTIONS))
 
 
+def _as_list(secs: object) -> object:
+    """Small models often write ``{"mission": [claims]}`` or ``{"mission": {"claims": [..]}}`` instead of the requested list.
+    That is the same content in another layout: convert it. Every claim is still checked afterwards, exactly as before."""
+    if not isinstance(secs, dict):
+        return secs
+    return [{"id": sid, "claims": v.get("claims") if isinstance(v, dict) else v} for sid, v in secs.items()]
+
+
 def _shape(obj: dict) -> None:
+    obj["sections"] = _as_list(obj.get("sections"))
     secs = obj.get("sections")
     if not isinstance(secs, list) or not secs:
         raise ValueError('missing "sections" list')

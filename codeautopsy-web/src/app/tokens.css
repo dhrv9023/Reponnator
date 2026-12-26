@@ -1,0 +1,29 @@
+/* Design tokens of the application screens. They live on `.app`, which the public homepage never has, and reuse the variable
+   names of index.css: every scope (pd-, ar-, st-, ac-) therefore follows one palette and `:root` stays as the homepage needs it. */
+.app {
+  /* colour, light */
+  --bg-primary: #fcfcfb; --bg-secondary: #f3f4f4; --card-bg: #ffffff; --bg-glass: #ffffff;
+  --text-primary: #15181b; --text-secondary: #59616a;
+  --border-color: rgba(20, 26, 32, .12); --border-strong: rgba(20, 26, 32, .28);
+  --accent-color: #1f5bd1; --accent-fill: #1f5bd1; --accent-glow: rgba(31, 91, 209, .09);
+  --accent-violet: var(--accent-color); --accent-green: #1b7a50; --accent-orange: #8f5a00; --danger: #b3261e;
+  --shadow-lg: 0 12px 32px rgba(15, 20, 25, .16);
+  /* type */
+  --fs-title: 24px; --fs-section: 16px; --fs-body: 14px; --fs-read: 16px; --fs-small: 13px; --fs-min: 12px;
+  /* space, size */
+  --page: 1080px; --read: 720px; --gutter: clamp(16px, 3vw, 32px); --header: 56px;
+  --radius: 6px; --radius-lg: 8px;
+  /* layers, motion */
+  --z-sticky: 10; --z-header: 1000; --z-dialog: 9999; --fast: 120ms ease;
+  color-scheme: light;
+  background: var(--bg-primary); color: var(--text-primary); font-family: var(--font-body); font-size: var(--fs-body);
+}
+.dark .app {
+  --bg-primary: #111315; --bg-secondary: #1a1d20; --card-bg: #181b1e; --bg-glass: #181b1e;
+  --text-primary: #e9ebed; --text-secondary: #9ea6ae;
+  --border-color: rgba(255, 255, 255, .1); --border-strong: rgba(255, 255, 255, .26);
+  --accent-color: #7aa7f5; --accent-fill: #2f67d8; --accent-glow: rgba(122, 167, 245, .13);
+  --accent-green: #5cc193; --accent-orange: #dfa84a; --danger: #f0837a;
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, .55);
+  color-scheme: dark;
+}

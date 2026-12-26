@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import ThemeToggle from './ThemeToggle';
 
-const NAV_LINKS = ['Architecture', 'Story', 'Q&A', 'Stack', 'Academy'] as const;
+const NAV_LINKS = ['Overview', 'Architecture', 'Repponator', 'Q&A', 'Academy'] as const;
+const LINK_VIEW = { Overview: 'overview', Architecture: 'architecture', Repponator: 'story', 'Q&A': 'workspace', Academy: 'academy' } as const;
 
 interface NavbarProps {
   currentView: string;
-  setView: (view: 'hero' | 'ingestion' | 'workspace' | 'story' | 'academy' | 'architecture') => void;
+  setView: (view: 'hero' | 'ingestion' | 'overview' | 'workspace' | 'story' | 'academy' | 'architecture') => void;
   isDark: boolean;
   toggleTheme: () => void;
   activeRepoKey?: string;
@@ -30,7 +31,7 @@ export default function Navbar({
   const toggleMenu = () => setMenuOpen((v) => !v);
 
   // Dynamic layout colors depending on view mode and active theme state
-  const isNavColored = currentView === 'workspace' || currentView === 'story' || currentView === 'academy' || currentView === 'architecture';
+  const isNavColored = currentView !== 'hero' && currentView !== 'ingestion';
   const textColor = isNavColored ? 'var(--text-primary)' : isDark ? '#ffffff' : '#09090b';
 
   return (
@@ -46,6 +47,11 @@ export default function Navbar({
           }
           .mobile-hamburger {
             display: flex !important;
+          }
+        }
+        @media (max-width: 640px) {
+          .nav-crumb {
+            display: none !important;
           }
         }
         @media (min-width: 901px) {
@@ -111,7 +117,7 @@ export default function Navbar({
 
           {/* Breadcrumb Context (when viewing Workspace or Story) */}
           {isNavColored && activeRepoKey && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: 'var(--text-secondary)' }}>
+            <div className="nav-crumb" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: 'var(--text-secondary)' }}>
               <span>/</span>
               <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 500, color: 'var(--text-primary)' }}>
                 {activeRepoKey.replace('__', '/')}
@@ -136,7 +142,7 @@ export default function Navbar({
           }}
         >
           {NAV_LINKS.map((link) => {
-            const isActive = (link === 'Architecture' && currentView === 'architecture') || (link === 'Q&A' && currentView === 'workspace') || (link === 'Story' && currentView === 'story') || (link === 'Academy' && currentView === 'academy');
+            const isActive = currentView === LINK_VIEW[link];
             return (
               <a
                 key={link}
@@ -145,17 +151,7 @@ export default function Navbar({
                 aria-current={isActive ? 'page' : undefined}
                 onClick={(e) => {
                   e.preventDefault();
-                  if (link === 'Academy') {
-                    setView('academy');
-                  } else if (link === 'Story') {
-                    setView('story');
-                  } else if (link === 'Architecture') {
-                    setView('architecture');
-                  } else if (link === 'Q&A') {
-                    setView('workspace');
-                  } else {
-                    setView('hero');
-                  }
+                  setView(LINK_VIEW[link]);
                 }}
                 style={{
                   color: textColor,
@@ -301,7 +297,7 @@ export default function Navbar({
           ============================================================ */}
       <div
         style={{
-          zIndex:         9,
+          zIndex:         999,
           position:       'fixed',
           inset:          0,
           display:        'flex',
@@ -324,13 +320,7 @@ export default function Navbar({
             onClick={(e) => {
               e.preventDefault();
               setMenuOpen(false);
-              if (link === 'Academy') {
-                setView('academy');
-              } else if (link === 'Story') {
-                setView('story');
-              } else if (link === 'Architecture') {
-                setView('architecture');
-              }
+              setView(LINK_VIEW[link]);
             }}
             style={{
               fontSize:       '32px',
@@ -346,7 +336,7 @@ export default function Navbar({
         ))}
         <a
           href="#try"
-          onClick={() => setMenuOpen(false)}
+          onClick={(e) => { e.preventDefault(); setMenuOpen(false); setView('hero'); }}
           style={{
             fontSize:          '32px',
             fontWeight:        500,

@@ -1,28 +1,16 @@
 /**
- * ClaimCard — one claim, its label, its evidence strength and, on demand, everything it rests on:
+ * ClaimCard — one statement of the report as a paragraph, and under it in one line its label, its evidence strength and, on demand, everything it rests on:
  * the facts it cites, their references (file and lines at the analysed commit, README quotes, analysis totals),
  * the source lines themselves, and the architecture views where the entities are drawn.
  */
 import { useState } from 'react';
 import { apiClient } from '../../api/client';
 import type { Excerpt } from '../../architecture/types';
+import { openView } from './openView';
 import { STRENGTH_LABEL, SUPPORT_LABEL, TYPE_HELP, TYPE_LABEL, type Claim, type Fact, type Reference, type ViewRef } from './types';
 
-const VIEW_NAME: Record<ViewRef['view'], string> = { components: 'Components', context: 'Context', flow: 'Request flow', deployment: 'Deployment' };
+const VIEW_NAME: Record<ViewRef['view'], string> = { components: 'Components', context: 'Context', flow: 'Application flow', deployment: 'Deployment' };
 const FACT_KIND: Record<Fact['kind'], string> = { documented: 'documented', observed: 'observed', discrepancy: 'documentation vs code', gap: 'not established' };
-
-/** Open an architecture view inside the app (the browser's back button returns to the story). */
-export function openView(repoKey: string, v: ViewRef) {
-  const p = new URLSearchParams({ view: 'architecture', repo: repoKey, arch: v.view });
-  if (v.entry) p.set('entry', v.entry);
-  if (v.node) p.set('node', v.node);
-  v.expanded.forEach((e) => p.append('expanded', e));
-  const state = { view: 'architecture', repo: repoKey };
-  // the story may be the page the user landed on, whose history entry has no state: give it one so "Back" returns here
-  window.history.replaceState({ ...(window.history.state ?? {}), view: 'story', repo: repoKey }, '');
-  window.history.pushState(state, '', `${window.location.pathname}?${p}`);
-  window.dispatchEvent(new PopStateEvent('popstate', { state }));
-}
 
 function where(r: Reference): string {
   if (!r.file) return r.label;
@@ -56,12 +44,12 @@ function ReferenceRow({ r, repoKey, pinned }: { r: Reference; repoKey: string; p
       {r.kind === 'doc' && r.quote && <blockquote className="st-quote">{r.quote}</blockquote>}
       {r.kind === 'analysis' && r.quote && <details className="st-analysis"><summary>{r.label}</summary><pre>{r.quote}</pre></details>}
       <div className="st-ref-actions">
-        {r.source_url ? <a href={r.source_url} target="_blank" rel="noopener noreferrer">Open at the analysed commit ↗</a> : (r.file && <span className="st-muted">{pinned ? 'no source link' : 'not pinned to a commit: no exact source link'}</span>)}
+        {r.source_url ? <a href={r.source_url} target="_blank" rel="noopener noreferrer">Open on GitHub</a> : (r.file && <span className="st-muted">{pinned ? 'no source link' : 'not pinned to a commit: no exact source link'}</span>)}
         {canShow && <button type="button" onClick={show}>{excerpt ? 'Hide lines' : state === 'loading' ? 'Loading…' : 'Show lines'}</button>}
         {state === 'error' && <span className="st-muted">the lines could not be loaded</span>}
       </div>
       {excerpt && (
-        <pre className="st-code" aria-label={`${where(r)} source`}>
+        <pre className="st-code" tabIndex={0} aria-label={`${where(r)} source`}>
           {excerpt.lines.map((l, i) => {
             const n = excerpt.first_line + i;
             const hit = r.start_line !== null && n >= r.start_line && n <= (r.end_line ?? r.start_line);
@@ -78,21 +66,21 @@ export function ClaimCard({ claim, facts, refs, repoKey, pinned }: { claim: Clai
   const cited = claim.fact_ids.map((f) => facts[f]).filter(Boolean);
   return (
     <article className={`st-claim t-${claim.claim_type}`}>
-      <div className="st-claim-tags">
-        <span className={`st-type t-${claim.claim_type}`} title={TYPE_HELP[claim.claim_type]}>{TYPE_LABEL[claim.claim_type]}</span>
-        <span className={`st-strength s-${claim.strength}`} title="Evidence strength: how direct the cited evidence is. It is not a probability that the claim is true.">{STRENGTH_LABEL[claim.strength]}</span>
-        {claim.origin === 'fact' ? <span className="st-tag" title="Stated directly from an analysis fact; no model wrote this sentence">stated from a fact</span>
-          : <span className={`st-tag c-${claim.check.layer_b}`} title="A second model call judged whether the cited facts support the claim. It is a filter, not a proof.">{SUPPORT_LABEL[claim.check.layer_b]}</span>}
-      </div>
       <p className="st-claim-text">{claim.text}</p>
-      <button type="button" className="st-evidence-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? 'Hide evidence' : `Evidence: ${cited.length} fact${cited.length === 1 ? '' : 's'}, ${claim.evidence_ids.length} reference${claim.evidence_ids.length === 1 ? '' : 's'}`}
-      </button>
+      <p className="st-claim-tags">
+        <span className={`st-type t-${claim.claim_type}`} title={TYPE_HELP[claim.claim_type]}>{TYPE_LABEL[claim.claim_type]}</span>
+        <span className={`st-strength s-${claim.strength}`} title="Evidence strength: how direct the cited evidence is. It is not a probability that the statement is true.">{STRENGTH_LABEL[claim.strength]}</span>
+        {claim.origin === 'fact' ? <span className="st-tag" title="Stated directly from an analysis fact; no model wrote this sentence">Stated from a fact</span>
+          : <span className={`st-tag c-${claim.check.layer_b}`} title="A second model call judged whether the cited facts support the statement. It is a filter, not a proof.">{SUPPORT_LABEL[claim.check.layer_b]}</span>}
+        <button type="button" className="pd-link st-evidence-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Hide evidence' : `Evidence: ${cited.length} fact${cited.length === 1 ? '' : 's'}, ${claim.evidence_ids.length} reference${claim.evidence_ids.length === 1 ? '' : 's'}`}
+        </button>
+      </p>
       {open && (
         <div className="st-evidence">
           {cited.map((f) => (
             <section key={f.id} className="st-fact">
-              <h4><span className="mono">{f.id}</span> <span className={`st-fact-kind f-${f.kind}`}>{FACT_KIND[f.kind]}{f.basis === 'inferred' ? ' · inferred link' : ''}</span></h4>
+              <h3><span className="mono">{f.id}</span> <span className={`st-fact-kind f-${f.kind}`}>{FACT_KIND[f.kind]}{f.basis === 'inferred' ? ' · inferred link' : ''}</span></h3>
               <p>{f.text}</p>
               <ul className="st-refs">{f.references.map((id) => refs[id] && <ReferenceRow key={id} r={refs[id]} repoKey={repoKey} pinned={pinned} />)}</ul>
             </section>
@@ -100,7 +88,7 @@ export function ClaimCard({ claim, facts, refs, repoKey, pinned }: { claim: Clai
           {claim.views.length > 0 && (
             <div className="st-views">
               <span>See it in the architecture:</span>
-              {claim.views.map((v, i) => <button key={i} type="button" onClick={() => openView(repoKey, v)}>{VIEW_NAME[v.view]}{v.node || v.entry ? ` · ${v.label}` : ''}</button>)}
+              {claim.views.map((v, i) => <button key={i} type="button" onClick={() => openView(repoKey, v)}>{VIEW_NAME[v.view]}{v.node || v.edge || v.entry ? ` · ${v.label}` : ''}</button>)}
             </div>
           )}
           {(claim.limitations.length > 0 || claim.check.notes.length > 0 || claim.check.layer_b_reason) && (

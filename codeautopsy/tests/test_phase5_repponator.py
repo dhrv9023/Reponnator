@@ -609,6 +609,22 @@ class TestJobManagerSQLite:
 
         asyncio.run(_run())
 
+    def test_simultaneous_requests_get_one_job(self):
+        # checking first and creating afterwards let five of six through, and their jobs broke each other's files
+        from api.services.job_manager import JobManager
+
+        async def _run():
+            mgr    = JobManager()
+            await mgr.fail_interrupted_jobs()      # as at server start, which creates the file
+            claims = await asyncio.gather(*(mgr.claim_job("parse", "same__time") for _ in range(8)))
+            assert sum(new for _, new in claims) == 1 and len({job for job, _ in claims}) == 1
+            assert (await mgr.claim_job("chunk", "same__time"))[1]      # another phase is another job
+            await mgr.start_job(claims[0][0])
+            await mgr.mark_complete(claims[0][0])
+            assert (await mgr.claim_job("parse", "same__time"))[1]
+
+        asyncio.run(_run())
+
     def test_check_running_job_returns_none_after_completion(self):
         from api.services.job_manager import JobManager
 

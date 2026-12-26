@@ -210,13 +210,18 @@ def _cmd_ingest(args) -> None:
     except ValueError as exc:
         _fatal(str(exc))
 
-    branch  = getattr(args, "branch", None) or parsed.branch
+    branch  = getattr(args, "branch", None)
+    ref     = None if branch else parsed.ref_path
     owner   = parsed.owner
     repo_nm = parsed.repo_name
 
     print(f"\n🔍  CodeAutopsy — ingesting {parsed.normalized_url}\n")
 
-    if _check_cache(owner, repo_nm, data_dir, getattr(args, "force", False)):
+    try:
+        same = storage.holds_version(storage.load_manifest(data_dir / f"{owner}__{repo_nm}"), branch, ref)
+    except (OSError, ValueError):
+        same = False                      # nothing usable is stored
+    if _check_cache(owner, repo_nm, data_dir, getattr(args, "force", False) or not same):
         return
 
     try:
@@ -232,7 +237,7 @@ def _cmd_ingest(args) -> None:
 
     try:
         result = file_fetcher.fetch_repository(
-            github_client=client, owner=owner, repo_name=repo_nm, branch=branch,
+            github_client=client, owner=owner, repo_name=repo_nm, branch=branch, ref_path=ref,
         )
     except github_client_mod.RepoNotFoundError as exc:
         _fatal(str(exc))
@@ -682,6 +687,8 @@ def _print_chunk_summary(manifest, repo_folder: Path) -> None:
     print(row("Classes",        f"{_get('class_summary'):,}"))
     print(row("File Summaries", f"{_get('file_summary'):,}"))
     print(row("Import Context", f"{_get('import_context'):,}"))
+    print(row("Module Code",    f"{_get('module_context'):,}"))
+    print(row("Class Fields",   f"{_get('class_context'):,}"))
     print(row("Sub-chunks",     f"{_get('function_subchunk'):,}"))
     print(row("Total Tokens",   f"{manifest.total_tokens:,}"))
     print(row("Avg Tokens",     f"{manifest.average_tokens_per_chunk} per chunk"))
@@ -804,6 +811,21 @@ def _check_cache(owner: str, repo_name: str, data_dir: Path, force: bool) -> boo
         "    Use --force to re-fetch, or run 'parse' to continue to Phase 2."
     )
     return True
+
+
+def _agree_to_cloud() -> None:
+    """With a cloud model configured, say what would leave this computer and go on only after a yes."""
+    from rag.provider import consent_needed
+    cloud = consent_needed(None)
+    if cloud is None:
+        return
+    print(f"\n{cloud.notice}\n")
+    try:
+        answer = input("Type yes to continue: ")
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() != "yes":
+        _fatal("Nothing was sent. Set LLM_PROVIDER=ollama in codeautopsy/.env to use a local model.")
 
 
 # ---------------------------------------------------------------------------
@@ -1022,6 +1044,11 @@ def main() -> None:
         else:
             ap.print_help()
             sys.exit(1)
+
+    from dotenv import load_dotenv
+    load_dotenv(_HERE / ".env")                  # every command follows the same settings as the API
+    if args.command in ("run", "chat", "traverse", "story"):
+        _agree_to_cloud()
 
     if args.command == "ingest":
         _cmd_ingest(args)

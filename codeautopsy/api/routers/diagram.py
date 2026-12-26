@@ -11,6 +11,7 @@ from fastapi import APIRouter, BackgroundTasks, status
 from api.models import DiagramRequest, JobResponse, DiagramResponse, NodeMetadata
 from api.services import job_manager
 from api.middleware import PhaseNotCompleteError, JobAlreadyRunningError
+from api.repo_paths import repo_folder
 
 import sys
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
@@ -27,11 +28,11 @@ async def run_diagram_job(job_id: str, repo_key: str, force: bool):
         await job_manager.start_job(job_id)
         await job_manager.update_progress(job_id, 10, "Starting diagram generation")
         
-        repo_folder = DATA_DIR / repo_key
+        folder = DATA_DIR / repo_key      # validated by the endpoint that queued this job
         
         # Generate diagram
         # Blocking work runs in a thread so the event loop keeps serving job polls.
-        mermaid_code, metadata = await asyncio.to_thread(generate_mermaid_diagram, repo_folder)
+        mermaid_code, metadata = await asyncio.to_thread(generate_mermaid_diagram, folder)
         
         await job_manager.update_progress(job_id, 100, "Complete")
         await job_manager.mark_complete(job_id)
@@ -46,19 +47,15 @@ async def run_diagram_job(job_id: str, repo_key: str, force: bool):
 @router.post("", response_model=JobResponse, status_code=status.HTTP_202_ACCEPTED)
 async def generate_diagram(request: DiagramRequest, background_tasks: BackgroundTasks):
     """Trigger Phase 6 - Generate Mermaid diagram."""
-    repo_folder = DATA_DIR / request.repo_key
+    folder = repo_folder(request.repo_key, DATA_DIR)
     
     # Check Phase 2 complete
-    if not (repo_folder / PARSED_DIR_NAME / PARSE_MANIFEST_FILENAME).exists():
+    if not (folder / PARSED_DIR_NAME / PARSE_MANIFEST_FILENAME).exists():
         raise PhaseNotCompleteError("diagram", "parse")
     
-    # Check if already running
-    existing_job = await job_manager.check_running_job("diagram", request.repo_key)
-    if existing_job:
-        raise JobAlreadyRunningError("diagram", request.repo_key, existing_job)
-    
-    # Create job
-    job_id = await job_manager.create_job("diagram", request.repo_key)
+    job_id, is_new = await job_manager.claim_job("diagram", request.repo_key)
+    if not is_new:
+        raise JobAlreadyRunningError("diagram", request.repo_key, job_id)
     
     # Start background task
     background_tasks.add_task(run_diagram_job, job_id, request.repo_key, request.force)
@@ -69,9 +66,9 @@ async def generate_diagram(request: DiagramRequest, background_tasks: Background
 @router.get("/{repo_key}", response_model=DiagramResponse)
 async def get_diagram(repo_key: str):
     """Get Phase 6 diagram output."""
-    repo_folder = DATA_DIR / repo_key
-    diagram_path = repo_folder / "diagram" / "mermaid_diagram.mmd"
-    metadata_path = repo_folder / "diagram" / "diagram_metadata.json"
+    folder = repo_folder(repo_key, DATA_DIR)
+    diagram_path = folder / "diagram" / "mermaid_diagram.mmd"
+    metadata_path = folder / "diagram" / "diagram_metadata.json"
     
     if not diagram_path.exists():
         raise PhaseNotCompleteError("diagram", "diagram")

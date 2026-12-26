@@ -283,7 +283,9 @@ EXPECTED_ROUTES = {
     ("dj/urls.py", None, "/^old/$", "views.gone"),                                        # handler does not exist: kept, unresolved
     ("dj/shop/urls.py", None, "/shop/cart/", "dj/shop/views.py::cart"),
     ("ex/server.js", "GET", "/ping", "<inline>"),
-    ("ex/routes/users.js", "GET", "/users/", "ctrl.list"),                                # Phase 1B has no symbol for `exports.list = (..) => ..`
+    # Label corrected on 2026-12-26 with the owner's approval. It was "ctrl.list" (unresolved), because the parser then had no symbol for
+    # `exports.list = (..) => ..`.  The fixture defines that handler in ex/controllers.js, so the resolved name is the true answer.
+    ("ex/routes/users.js", "GET", "/users/", "ex/controllers.js::list"),
     ("ex/routes/users.js", "PUT", "/users/:id", "ex/controllers.js::update"),
     ("ex/routes/users.js", "DELETE", "/users/:id", "missingHandler"),
     ("ts/register.ts", "POST", "?/typed", "ts/handlers.ts::show"),                       # app is a parameter: which app is unknown

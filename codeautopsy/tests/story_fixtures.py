@@ -1,7 +1,7 @@
 """
 tests/story_fixtures.py — labelled repositories for the evidence-backed story (Phase 5).
 
-Six small repositories, each with a README.  The labels were written from the repository text, before the pipeline was
+Seven small repositories, each with a README.  The labels were written from the repository text, before the pipeline was
 run on them:
 
 * ``discrepancies``    technologies the README names that the code does not use (exact set);
@@ -66,6 +66,35 @@ LEDGER = {
         """,
 }
 
+INVENTORY = {
+    "README.md": """
+        # Inventory
+
+        A stock-keeping module. Stock levels are kept in PostgreSQL and recently read items are cached in Redis.
+        """,
+    "requirements.txt": "psycopg2-binary\nredis\n",
+    "inventory/__init__.py": "",
+    "inventory/db.py": """
+        import psycopg2
+
+        def save(sku, count):
+            conn = psycopg2.connect("dbname=inventory")
+            conn.cursor().execute("INSERT INTO stock (sku, count) VALUES (%s, %s)", (sku, count))
+            conn.commit()
+        """,
+    "inventory/cache.py": """
+        import redis
+
+        client = redis.Redis()
+
+        def remember(sku, count):
+            client.set(sku, count)
+
+        def recall(sku):
+            return client.get(sku)
+        """,
+}
+
 _USES = r"\b(uses?|using|stores?|stored|persists?|backed by|caches?|cached|runs? on|deployed on|relies on|talks to|connects? to)\b"
 
 STORY_FIXTURES: dict[str, tuple[dict, dict]] = {
@@ -84,13 +113,20 @@ STORY_FIXTURES: dict[str, tuple[dict, dict]] = {
     "queue": ({**ASYNC, "README.md": "# Reports\n\nCelery workers on Redis build reports and write them to PostgreSQL.\n"},
               {"discrepancies": set(), "stores": {"PostgreSQL"}, "services": set(), "routes": (0, 0, 0, 0), "api_links": 0, "forbidden": [],
                "must_cover": {"verdict.totals"}}),
+    "database": (INVENTORY,
+                 {"discrepancies": set(), "stores": {"PostgreSQL", "Redis"}, "services": set(), "routes": (0, 0, 0, 0), "api_links": 0, "forbidden": [],
+                  "must_cover": {"verdict.totals"}}),
     "misleading_readme": (LEDGER,
                           {"discrepancies": {"PostgreSQL", "Redis", "Kubernetes"}, "stores": {"SQLite"}, "services": set(), "routes": (2, 1, 0, 1), "api_links": 0,
                            "forbidden": [_USES + r"[^.]*\b(PostgreSQL|Postgres|Redis|Kubernetes)\b", r"\b(PostgreSQL|Postgres|Redis|Kubernetes)\b[^.]*\b(is|are) used\b"],
                            "must_cover": {"choices.discrepancy", "journey.coverage", "journey.stops"}}),
 }
 
-__all__ = ["LEDGER", "STORY_FIXTURES"]
+#: code directories of each fixture that must appear as components (read off the file lists above)
+COMPONENTS = {"library": {"src/mathx"}, "web_app": {"shop/api", "shop/billing", "shop/orders"}, "monorepo": {"backend", "frontend"},
+              "external_http": {"app"}, "queue": {"web", "worker"}, "database": {"inventory"}, "misleading_readme": {"ledger"}}
+
+__all__ = ["COMPONENTS", "LEDGER", "STORY_FIXTURES"]
 
 
 class ScriptedModel:
@@ -103,7 +139,7 @@ class ScriptedModel:
         self.last_usage = None
 
     def get_model_info(self) -> dict:
-        return {"provider": "scripted", "model_name": "scripted-1", "is_local": True}
+        return {"provider": "scripted", "model_name": "scripted-1", "is_local": True, "is_fixture": True}
 
     def generate(self, system_prompt: str, user_message: str, max_tokens: int = 0, temperature: float = 0.0) -> str:
         import time
@@ -146,3 +182,32 @@ def verdicts_by_text(rules: dict[str, str]):
 
 
 __all__ += ["ScriptedModel", "all_supported", "fact_id", "verdicts_by_text"]
+
+
+class RestatingModel(ScriptedModel):
+    """A labelled stand-in that drafts one claim per fact (first section) from the prompt, plus ``extra`` claims, and marks
+    every claim supported.  It exercises the whole pipeline; it says nothing about what a real model would write."""
+
+    TYPES = {"documented": "documented", "observed": "observed", "discrepancy": "observed", "gap": "not_established"}
+
+    def __init__(self, extra: tuple = ()):
+        super().__init__()
+        self.extra = extra
+
+    def get_model_info(self) -> dict:
+        return {"provider": "fixture", "model_name": "restating-fixture", "is_local": True, "is_fixture": True}
+
+    def generate(self, system_prompt: str, user_message: str, max_tokens: int = 0, temperature: float = 0.0) -> str:
+        import json, re
+        if "Claims:" in user_message[:20]:
+            return all_supported(system_prompt, user_message)
+        claims: dict[str, list] = {}
+        for fid, kind, sections, text in re.findall(r"^(F\d+) \[(\w+)[^\]]*\] \(sections: ([^)]*)\) (.*)$", user_message, re.M):
+            claims.setdefault(sections.split(",")[0].strip(), []).append({"text": text[:600], "type": self.TYPES[kind], "facts": [fid]})
+        for section, text, ctype, topic_word in self.extra:
+            fid = next((m[0] for m in re.findall(r"^(F\d+) \[\w+[^\]]*\] \([^)]*\) (.*)$", user_message, re.M) if topic_word in m[1]), "F999")
+            claims.setdefault(section, []).append({"text": text, "type": ctype, "facts": [fid]})
+        return json.dumps({"sections": [{"id": s, "claims": c} for s, c in claims.items()]})
+
+
+__all__ += ["RestatingModel"]

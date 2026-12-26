@@ -19,6 +19,7 @@ import string
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
+import config
 from config import (
     WHAT_IS_KEYWORDS,
     HOW_DOES_KEYWORDS,
@@ -31,8 +32,10 @@ from config import (
 )
 
 from rag import QueryType, ProcessedQuery, ConversationSession
+from rag.followup import contextualize
 from rag.llm_client import LLMClient, LLMError
-from prompts.system_prompts import QUERY_EXPANSION_PROMPT, HYDE_PROMPT
+from prompts.system_prompts import HYDE_PROMPT
+from parsing.extractors.redaction import redact_text
 
 logger = logging.getLogger(__name__)
 
@@ -46,14 +49,16 @@ class QueryProcessor:
         processed = processor.process(question, conversation)
     """
     
-    def __init__(self, llm_client: LLMClient):
+    def __init__(self, llm_client: LLMClient, known_names=()):
         """
         Initialize query processor.
         
         Args:
             llm_client: LLM client for query expansion and HyDE
+            known_names: names of the indexed symbols, to tell code names from words in a conversation
         """
         self.llm_client = llm_client
+        self.known_names = frozenset(known_names)
         
         # Download NLTK data if not present
         self._setup_nltk()
@@ -61,11 +66,14 @@ class QueryProcessor:
         logger.info("Query processor initialized")
     
     def _setup_nltk(self):
-        """Download required NLTK data."""
+        """Download the NLTK data that is not on this computer yet.  Nothing is asked of the network once it is."""
         try:
             import nltk
-            nltk.download('stopwords', quiet=True)
-            nltk.download('punkt', quiet=True)
+            for name, place in (('stopwords', 'corpora/stopwords'), ('punkt', 'tokenizers/punkt')):
+                try:
+                    nltk.data.find(place)
+                except LookupError:
+                    nltk.download(name, quiet=True)
             logger.debug("NLTK data ready")
         except Exception as e:
             logger.warning(f"Could not download NLTK data: {e}. Keyword extraction may be limited.")
@@ -85,43 +93,55 @@ class QueryProcessor:
         Returns:
             ProcessedQuery with all enhancements
         """
-        # STEP 1: Clean and normalize
-        cleaned = self._clean_query(question)
+        # STEP 1: Write out what a follow-up refers to ("Which route calls it?"); a question that stands alone is unchanged
+        original = question
+        follow_up = contextualize(question, conversation.turns if conversation else (), self.known_names)
+        question = follow_up.question
+        if follow_up.clarify:                                          # nothing to search for yet
+            return ProcessedQuery(original=original, cleaned=self._clean_query(question), query_type=QueryType.GENERAL, expanded_queries=[], hyde_document=None,
+                                  extracted_entities=[], keywords=[], is_multi_hop=False, is_graph_query=False, clarify=follow_up.clarify)
+        if follow_up.used_history:
+            logger.info("Follow-up searched as: %s (hints: %s)", redact_text(question)[:300], ", ".join(follow_up.hints) or "none")
         
-        # STEP 2: Resolve pronouns from conversation history
-        resolved = self._resolve_pronouns(cleaned, conversation)
+        # STEP 2: Clean and normalize
+        resolved = self._clean_query(question)
         
         # STEP 3: Classify query type
         query_type = self._classify_query_type(resolved)
         
         # STEP 4: Extract entities (function/class/file names)
-        entities = self._extract_entities(question, conversation)
+        # Only what the user typed, here or in the question this one continues: an exact match outranks everything else.
+        entities = self._extract_entities(question, None)
+        if follow_up.used_history:
+            entities = list(dict.fromkeys([*entities, *follow_up.names]))
         
         # STEP 5: Extract keywords for BM25
-        keywords = self._extract_keywords(resolved)
+        # From the question as typed: lowercasing first would destroy the camelCase boundaries BM25 splits on.
+        keywords = self._extract_keywords(question.strip())
+        seen = {k.lower() for k in keywords}
+        keywords += [k for k in self._extract_keywords(resolved) if k.lower() not in seen]
+        keywords += [h for h in follow_up.hints if h not in keywords]
         
-        # STEP 6: Generate query expansions
-        expanded_queries = self._expand_query(question, query_type)
-        
-        # STEP 7: Generate HyDE document (for certain query types)
+        # STEP 6: Generate HyDE document (for certain query types)
         hyde_document = self._generate_hyde(question, query_type)
         
-        # STEP 8: Determine if multi-hop
+        # STEP 7: Determine if multi-hop
         is_multi_hop = self._is_multi_hop(resolved, query_type, entities)
         
-        # STEP 9: Determine if graph query
+        # STEP 8: Determine if graph query
         is_graph_query = self._is_graph_query(resolved, query_type)
         
         processed = ProcessedQuery(
-            original=question,
+            original=original,
             cleaned=resolved,
             query_type=query_type,
-            expanded_queries=expanded_queries,
+            expanded_queries=[],             # HybridRetriever does not read them, so the model is not asked for any
             hyde_document=hyde_document,
             extracted_entities=entities,
             keywords=keywords,
             is_multi_hop=is_multi_hop,
-            is_graph_query=is_graph_query
+            is_graph_query=is_graph_query,
+            standalone=question if follow_up.used_history else "",
         )
         
         logger.info(
@@ -143,43 +163,6 @@ class QueryProcessor:
         
         # Lowercase for classification (keep original for display)
         return cleaned.lower()
-    
-    def _resolve_pronouns(
-        self,
-        question: str,
-        conversation: Optional[ConversationSession]
-    ) -> str:
-        """
-        Resolve pronouns like 'it', 'this', 'that' using conversation history.
-        
-        Example: "How does it work?" after asking about "UserService"
-                 → "How does UserService work?"
-        """
-        if not conversation or not conversation.turns:
-            return question
-        
-        # Get last turn
-        last_turn = conversation.turns[-1]
-        
-        # Simple pronoun resolution: replace 'it'/'this'/'that' with last mentioned entity
-        pronouns = ['it', 'this', 'that']
-        
-        # Extract entities from last answer (look for CamelCase or function names)
-        last_entities = self._extract_entities(last_turn.answer, None)
-        
-        if last_entities:
-            # Use the first entity from last turn
-            replacement = last_entities[0]
-            
-            for pronoun in pronouns:
-                # Match pronoun as whole word
-                pattern = r'\b' + pronoun + r'\b'
-                if re.search(pattern, question, re.IGNORECASE):
-                    question = re.sub(pattern, replacement, question, count=1, flags=re.IGNORECASE)
-                    logger.debug(f"Resolved pronoun '{pronoun}' to '{replacement}'")
-                    break
-        
-        return question
     
     def _classify_query_type(self, question: str) -> QueryType:
         """
@@ -241,7 +224,7 @@ class QueryProcessor:
         
         Args:
             text: Text to extract from
-            conversation: Optional conversation for historical entities
+            conversation: Unused; earlier turns are read in rag/followup.py
         
         Returns:
             List of unique entity names
@@ -269,17 +252,6 @@ class QueryProcessor:
         qualified = re.findall(r'\b[A-Z][a-zA-Z0-9]*\.[a-z_][a-z0-9_]*\b', text)
         entities.extend(qualified)
         
-        # Pattern 5: Entities from conversation history
-        if conversation and conversation.turns:
-            # Get entities from last 2 turns
-            for turn in conversation.turns[-2:]:
-                # Extract from citations
-                for citation in turn.citations:
-                    if citation.function_name:
-                        entities.append(citation.function_name)
-                    if citation.class_name:
-                        entities.append(citation.class_name)
-        
         # Deduplicate and return
         return list(dict.fromkeys(entities))  # Preserves order
     
@@ -298,7 +270,7 @@ class QueryProcessor:
         
         # Remove stopwords
         stopwords = self._get_stopwords()
-        words = [w for w in words if w not in stopwords]
+        words = [w for w in words if w.lower() not in stopwords]
         
         # Remove punctuation
         words = [w.strip(string.punctuation) for w in words]
@@ -333,41 +305,6 @@ class QueryProcessor:
                 'had', 'what', 'when', 'where', 'who', 'which', 'why', 'how'
             }
     
-    def _expand_query(self, question: str, query_type: QueryType) -> list[str]:
-        """
-        Generate alternative query phrasings using LLM.
-        
-        Args:
-            question: Original question
-            query_type: Classified query type
-        
-        Returns:
-            List of 0-2 alternative phrasings (empty if LLM fails)
-        """
-        # Skip expansion for simple factual lookups
-        if query_type in [QueryType.WHERE_IS, QueryType.WHAT_CALLS]:
-            return []
-        
-        try:
-            prompt = QUERY_EXPANSION_PROMPT.format(question=question)
-            response = self.llm_client.generate_short(prompt, max_tokens=100, temperature=0.3)
-            
-            # Parse response (should be 2 lines)
-            lines = [line.strip() for line in response.split('\n') if line.strip()]
-            
-            # Remove numbering if present (1., 2., -, *, etc.)
-            lines = [re.sub(r'^[\d\-\*\.\)]+\s*', '', line) for line in lines]
-            
-            # Take first 2 non-empty lines
-            expansions = [line for line in lines if line and line != question][:2]
-            
-            logger.debug(f"Generated {len(expansions)} query expansions")
-            return expansions
-        
-        except Exception as e:
-            logger.warning(f"Query expansion failed: {e}")
-            return []
-    
     def _generate_hyde(self, question: str, query_type: QueryType) -> Optional[str]:
         """
         Generate hypothetical document (HyDE) for semantic search.
@@ -383,7 +320,7 @@ class QueryProcessor:
             Hypothetical answer text, or None if skipped/failed
         """
         # Only use HyDE for conceptual queries
-        if query_type not in [QueryType.HOW_DOES, QueryType.EXPLAIN, QueryType.WHAT_IS]:
+        if not config.HYDE_ENABLED or query_type not in [QueryType.HOW_DOES, QueryType.EXPLAIN, QueryType.WHAT_IS]:
             return None
         
         try:
@@ -422,6 +359,9 @@ class QueryProcessor:
         if query_type == QueryType.WHAT_BREAKS:
             return True
         
+        # The entities also hold plain words of the question ("path", "allowed"); only names written like code count here
+        entities = [e for e in entities if re.search(r"[A-Z_.]", e)]
+
         # Questions with "and" connecting concepts
         if ' and ' in question and len(entities) > 1:
             return True

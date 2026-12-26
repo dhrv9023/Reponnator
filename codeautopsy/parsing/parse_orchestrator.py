@@ -131,6 +131,7 @@ def parse_repository(
         if e.get("language") in config.SUPPORTED_EXTENSIONS
     ]
     total            = len(file_entries)
+    written_shas: set[str] = set()
     parsed_files:    list[ParsedFile] = []
     errors:          list[str]        = []
     total_functions  = 0
@@ -193,7 +194,9 @@ def parse_repository(
         total_imports   += len(parsed.imports)
 
         # Save per-file JSON (named by SHA for cache-key compatibility)
-        file_key  = sha if sha else f"nosha_{idx}"
+        # Files with identical content share a SHA: each needs a record of its own, or only the last path is indexed.
+        file_key  = sha if sha and sha not in written_shas else f"{sha or 'nosha'}_{idx}"
+        written_shas.add(sha)
         out_path  = parsed_dir / "files" / f"{file_key}.json"
         try:
             save_json(dataclasses.asdict(parsed), out_path)

@@ -8,14 +8,14 @@ Formats LLM responses with:
 """
 
 import logging
+import math
 import re
+from collections import Counter
 from typing import Optional
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-
-from config import HIGH_CONFIDENCE_THRESHOLD, MEDIUM_CONFIDENCE_THRESHOLD
 
 from rag import (
     ProcessedQuery,
@@ -25,9 +25,19 @@ from rag import (
     RAGResponse,
     QueryType
 )
+from rag.exact_source import _TEST_FILE
 from rag.llm_client import LLMClient
+from rag.faithfulness_guard import ABSTENTION_ANSWER
 
 logger = logging.getLogger(__name__)
+
+MAX_SOURCES = 5         # measured on 85 answers: in this order five sources hold the deciding code in 81, ten in 82
+_COMMON = frozenset("""the and that this with from when for not are does use used uses code function method class file value values default
+    returns return raises error key which where what into its has have been will only yes shown specific""".split())
+
+
+def _terms(text: str) -> set[str]:
+    return set(re.findall(r"[a-z_][a-z0-9_]{2,}|\d+", text.lower())) - _COMMON
 
 
 class ResponseFormatter:
@@ -69,15 +79,12 @@ class ResponseFormatter:
             RAGResponse with citations and confidence
         """
         # STEP 1: Extract citations
-        citations = self._extract_citations(raw_answer, context)
+        citations = [] if raw_answer == ABSTENTION_ANSWER else self._extract_citations(raw_answer, context)
         
         # STEP 2: Assess confidence
-        avg_score = self._calculate_avg_score(context.primary_chunks)
         confidence, confidence_reason = self._assess_confidence(
-            question,
             raw_answer,
             len(context.primary_chunks),
-            avg_score,
             len(citations)
         )
         
@@ -167,7 +174,7 @@ class ResponseFormatter:
         """
         citations = []
         seen_chunks = set()
-        
+
         # Get all chunks (primary + expanded)
         all_chunks = context.primary_chunks + context.expanded_chunks
         
@@ -181,17 +188,47 @@ class ResponseFormatter:
                 citation = self._create_citation(chunk, answer)
                 citations.append(citation)
                 seen_chunks.add(chunk.chunk_id)
-        
-        # Sort by relevance (combined_score)
-        citations.sort(key=lambda c: self._get_chunk_score(c.chunk_id, all_chunks), reverse=True)
-        
-        # Limit to top 10 citations
-        return citations[:10]
+
+        question = getattr(getattr(context, "query", None), "cleaned", "") or ""
+        if not citations:                                             # "No, it does not." names nothing: the code the question names is what it is about
+            citations = [self._create_citation(c, answer) for c in {c.chunk_id: c for c in all_chunks}.values() if self._is_named(question, c)]
+
+        # Two orders are combined, since either alone puts the deciding code too low. One: chunks that the answer names (symbol
+        # or file) first, then by the place in the search. Two: the chunks that share the most telling words with answer and question.
+        by_id = {c.chunk_id: c for c in all_chunks}
+        citations.sort(key=lambda c: (self._is_named(answer, by_id[c.chunk_id]), by_id[c.chunk_id].combined_score), reverse=True)
+        citations = citations[:10]
+        asked = _terms(answer + " " + question)
+        shared = {c.chunk_id: _terms(by_id[c.chunk_id].content) & asked for c in citations}
+        spread = Counter(word for words in shared.values() for word in words)
+
+        def weight(citation: Citation) -> float:
+            score = sum(math.log(1 + len(citations) / spread[w]) for w in sorted(shared[citation.chunk_id]))
+            return score - (1.5 if _TEST_FILE.search(citation.file_path or "") and "test" not in question.lower() else 0.0)
+
+        by_words = {c.chunk_id: place for place, c in enumerate(sorted(citations, key=weight, reverse=True))}
+        places = {c.chunk_id: 1 / (5 + place) + 1 / (5 + by_words[c.chunk_id]) for place, c in enumerate(citations)}
+        citations.sort(key=lambda c: places[c.chunk_id], reverse=True)
+        return citations[:MAX_SOURCES]
     
+    def _is_named(self, answer: str, chunk: RetrievedChunk) -> bool:
+        """True when the answer names the chunk's symbol (qualified, or the bare name after the last dot) or its file."""
+        answer_lower = answer.lower()
+        qualified = chunk.metadata.get('qualified_name', '') or ''
+        bare = qualified.rsplit('.', 1)[-1]
+        for name, floor in ((qualified, 3), (bare, 5)):          # a bare name must be distinctive: "get" would match everything
+            if name and len(name) > floor and re.search(r'\b' + re.escape(name.lower()) + r'\b', answer_lower):
+                return True
+        filename = Path(chunk.metadata.get('file_path', '') or '').name
+        return bool(filename) and filename.lower() in answer_lower
+
     def _is_chunk_referenced(self, answer: str, chunk: RetrievedChunk) -> bool:
         """Check if chunk is referenced in answer."""
         answer_lower = answer.lower()
-        
+
+        if self._is_named(answer, chunk):
+            return True
+
         # Check function name
         function_name = chunk.metadata.get('qualified_name', '')
         if function_name and len(function_name) > 3:
@@ -216,9 +253,9 @@ class ResponseFormatter:
         
         # Check key terms from content (extract identifiers)
         content = chunk.content
-        identifiers = re.findall(r'\b[a-zA-Z_][a-zA-Z0-9_]{3,}\b', content)
+        identifiers = {i.lower() for i in re.findall(r'\b[a-zA-Z_][a-zA-Z0-9_]{3,}\b', content)}   # distinct: one repeated word is not two matches
         # Check if multiple identifiers appear
-        matches = sum(1 for ident in identifiers if ident.lower() in answer_lower)
+        matches = sum(1 for ident in identifiers if ident in answer_lower)
         if matches >= 2:
             return True
         
@@ -263,78 +300,39 @@ class ResponseFormatter:
                 return chunk.combined_score
         return 0.0
     
-    def _calculate_avg_score(self, chunks: list[RetrievedChunk]) -> float:
-        """Calculate average combined score of chunks."""
-        if not chunks:
-            return 0.0
-        return sum(c.combined_score for c in chunks) / len(chunks)
-    
     def _assess_confidence(
         self,
-        question: str,
         answer: str,
         chunks_found: int,
-        avg_score: float,
         num_citations: int
     ) -> tuple[str, str]:
         """
-        Assess confidence in the answer.
-        
+        Conservative confidence from the answer and its citations.
+
+        Retrieval scores are deliberately not read: RRF sums, cross-encoder logits and ordering keys are
+        all uncalibrated, so no threshold on them means anything. For the same reason "high" is never
+        returned. "medium" says only that the answer does not express doubt and cites retrieved code; it
+        does not say the retrieved code is relevant or that the answer is correct. Answer faithfulness is
+        a separate check (rag/faithfulness_guard.py).
+
         Returns:
             Tuple of (confidence_level, reason)
         """
-        # Rule-based assessment
-        
-        # No chunks found
         if chunks_found == 0:
             return "low", "No relevant code found"
-        
-        # Check for uncertainty phrases in answer
+
+        answer_lower = answer.lower()
         uncertainty_phrases = [
             "i don't know", "not sure", "unclear", "cannot determine",
             "don't have enough", "insufficient context"
         ]
-        answer_lower = answer.lower()
         if any(phrase in answer_lower for phrase in uncertainty_phrases):
             return "low", "Answer expresses uncertainty"
-        
-        # Start with score-based confidence
-        if avg_score >= HIGH_CONFIDENCE_THRESHOLD:
-            confidence = "high"
-            reason = f"High relevance score ({avg_score:.2f})"
-        elif avg_score >= MEDIUM_CONFIDENCE_THRESHOLD:
-            confidence = "medium"
-            reason = f"Medium relevance score ({avg_score:.2f})"
-        else:
-            confidence = "low"
-            reason = f"Low relevance score ({avg_score:.2f})"
-        
-        # Downgrade if no citations despite having context
-        if num_citations == 0 and chunks_found > 0:
-            if confidence == "high":
-                confidence = "medium"
-            elif confidence == "medium":
-                confidence = "low"
-            reason = "No specific code citations found"
-        
-        # Check for hedging words
-        hedging_words = ["might", "probably", "possibly", "perhaps", "maybe"]
-        if any(word in answer_lower for word in hedging_words):
-            # Downgrade one level
-            if confidence == "high":
-                confidence = "medium"
-                reason = "Answer contains hedging language"
-            elif confidence == "medium":
-                confidence = "low"
-                reason = "Answer contains hedging language"
-        
-        # Upgrade if many high-quality citations
-        if num_citations >= 3 and avg_score >= MEDIUM_CONFIDENCE_THRESHOLD:
-            if confidence == "medium":
-                confidence = "high"
-                reason = f"Multiple relevant citations ({num_citations})"
-        
-        return confidence, reason
+        if num_citations == 0:
+            return "low", "No specific code citations found"
+        if any(word in answer_lower for word in ["might", "probably", "possibly", "perhaps", "maybe"]):
+            return "low", "Answer contains hedging language"
+        return "medium", "Answer cites retrieved code; retrieval relevance is not calibrated"
     
     def _format_answer_with_citations(
         self,
@@ -354,7 +352,8 @@ class ResponseFormatter:
         
         for citation in citations:
             # Format: • file.py:10-20 — function_name
-            line_range = f"{citation.start_line}-{citation.end_line}"
+            # No range rather than a made-up "0-0" when the chunk has none
+            line_range = f":{citation.start_line}-{citation.end_line}" if citation.start_line >= 1 else ""
             
             if citation.function_name:
                 name = citation.function_name
@@ -364,7 +363,7 @@ class ResponseFormatter:
                 name = "(file summary)"
             
             citation_lines.append(
-                f"• {citation.file_path}:{line_range} — {name}"
+                f"• {citation.file_path}{line_range} — {name}"
             )
         
         return answer + "\n".join(citation_lines)

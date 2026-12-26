@@ -5,7 +5,7 @@ All API responses validated with Pydantic v2.
 """
 
 from pydantic import BaseModel, Field
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Literal, Optional
 from datetime import datetime
 
 
@@ -85,11 +85,27 @@ class ChunkResponse(BaseModel):
 
 
 class Citation(BaseModel):
-    """Source code citation."""
+    """Source code citation: a retrieved chunk.  A field is null when it is not known."""
     filename: str
     line_start: int | None = None
     line_end: int | None = None
     snippet: str | None = None
+    symbol: str | None = None
+    chunk_id: str | None = None          # the evidence reference: a chunk in chunks/chunks.jsonl
+    commit_sha: str | None = None        # set only when the ingested files are pinned to a commit
+    source_url: str | None = None
+    named: bool = False                  # the answer names this file or symbol; otherwise it was only retrieved and shares words with the answer
+
+
+class SourceWindow(BaseModel):
+    """Lines of one ingested file, for the read-only source panel.  Secrets are masked."""
+    path: str
+    language: str
+    commit_sha: str | None = None        # set only when the ingested files are pinned to a commit
+    source_url: str | None = None
+    first_line: int
+    lines: List[str]
+    total_lines: int
 
 
 class QAResponse(BaseModel):
@@ -98,7 +114,9 @@ class QAResponse(BaseModel):
     citations: List[Citation] = Field(default_factory=list)
     session_id: str
     tokens_used: int
-    confidence: str = Field(..., description="high, medium, low")
+    confidence: str = Field(..., description="medium or low; retrieval is uncalibrated, so high is not currently produced")
+    mode: str = Field(default="answer", description="answer; insufficient: the retrieved code does not answer the question, so there are no citations except code the text names; evidence_only: no model answered, so the places found are returned without one; or clarify: the answer asks what the question refers to, and nothing was searched")
+    reason: str | None = Field(default=None, description="evidence_only: why no model answered: timeout, model_missing, model_unavailable, key_missing, key_refused, quota, busy or bad_answer")
 
 
 class NodeMetadata(BaseModel):
@@ -125,7 +143,10 @@ class DiagramResponse(BaseModel):
 
 class HealthResponse(BaseModel):
     """Health check response."""
-    status: str = Field(default="ok")
+    status: str = Field(default="ok", description="The server answers. Whether questions can be answered is in `answers`.")
     version: str
+    answers: Literal["ready", "missing", "unavailable", "no_key"] = Field(description="ready: questions get an answer. Otherwise they get the code that was found, without one")
+    answer_model: str
+    answer_help: Optional[str] = Field(default=None, description="What to do when the model is not ready")
     groq_configured: bool
     github_token_configured: bool

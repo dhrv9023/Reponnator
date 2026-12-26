@@ -525,6 +525,17 @@ class TestStorage:
 # ===========================================================================
 
 @pytest.mark.integration
+def _skip_when_github_refuses(client):
+    """These tests need GitHub.  Without a network, or with the hourly limit used up, they say nothing about this project."""
+    try:
+        left = client._gh.get_rate_limit()
+        left = getattr(left, "core", None) or left.resources.core
+    except Exception as exc:
+        pytest.skip(f"GitHub cannot be reached: {type(exc).__name__}")
+    if left.remaining < 15:
+        pytest.skip(f"GitHub's hourly limit is nearly used up ({left.remaining} requests left)")
+
+
 class TestIntegration:
     """
     End-to-end integration tests.
@@ -548,6 +559,7 @@ class TestIntegration:
         client = GitHubClient(token=token)
 
         # kennethreitz/records is a small, stable Python repo
+        _skip_when_github_refuses(client)
         result = fetch_repository(client, "kennethreitz", "records")
 
         assert result.owner == "kennethreitz"
@@ -569,6 +581,7 @@ class TestIntegration:
         from ingestion.file_fetcher import fetch_repository
 
         client = GitHubClient(token=None)
+        _skip_when_github_refuses(client)
         with pytest.raises(RepoNotFoundError):
             fetch_repository(client, "this-owner-definitely-does-not-exist-xyz",
                              "this-repo-does-not-exist-xyz")

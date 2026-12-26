@@ -44,9 +44,9 @@ function CodeBlock({ lang, title, code }: { lang: string; title?: string; code: 
     <figure className="ac-code">
       <figcaption className="ac-code-bar">
         <span>{title ?? lang}</span>
-        <button type="button" onClick={copy} aria-label="Copy code">{copied ? 'Copied ✓' : 'Copy'}</button>
+        <button type="button" onClick={copy} aria-label="Copy code">{copied ? 'Copied' : 'Copy'}</button>
       </figcaption>
-      <pre><code>{tokenize(code, lang).map((t, i) => <span key={i} className={`tk-${t.kind}`}>{t.text}</span>)}</code></pre>
+      <pre tabIndex={0}><code>{tokenize(code, lang).map((t, i) => <span key={i} className={`tk-${t.kind}`}>{t.text}</span>)}</code></pre>
     </figure>
   );
 }
@@ -138,7 +138,7 @@ function Reveal({ label, children }: { label: string; children: ReactNode }) {
 
 export function BlockView({ b, roadmap }: { b: Block; roadmap?: ReactNode }): ReactNode {
   switch (b.t) {
-    case 'h2': return <h2 id={b.id} className="ac-h2"><a href={`#${b.id}`} onClick={(e) => { e.preventDefault(); document.getElementById(b.id)?.scrollIntoView({ behavior: 'smooth' }); }}>{b.text}</a></h2>;
+    case 'h2': return <h2 id={b.id} className="ac-h2"><a href={`#${b.id}`} onClick={(e) => { e.preventDefault(); document.getElementById(b.id)?.scrollIntoView(); }}>{b.text}</a></h2>;
     case 'h3': return <h3 className="ac-h3">{b.text}</h3>;
     case 'p': return <p className="ac-p"><Inline text={b.text} /></p>;
     case 'ul': return <ul className="ac-list">{b.items.map((it, i) => <li key={i}><Inline text={it} /></li>)}</ul>;
@@ -154,7 +154,7 @@ export function BlockView({ b, roadmap }: { b: Block; roadmap?: ReactNode }): Re
     case 'table': return (
       <div className="ac-table-wrap">
         <table className="ac-table">
-          <thead><tr>{b.head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+          <thead><tr>{b.head.map((h, i) => <th key={i} scope="col">{h}</th>)}</tr></thead>
           <tbody>{b.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}><Inline text={c} /></td>)}</tr>)}</tbody>
         </table>
       </div>
@@ -169,7 +169,7 @@ export function BlockView({ b, roadmap }: { b: Block; roadmap?: ReactNode }): Re
       <div className="ac-qa">
         {b.items.map((it, i) => (
           <details key={i} className="ac-qa-item">
-            <summary><span className={`lvl ${it.level ?? 'basic'}`}>{it.level ?? 'basic'}</span> <Inline text={it.q} /></summary>
+            <summary><Inline text={it.q} /> <span className="lvl">{it.level ?? 'basic'}</span></summary>
             <div className="ac-qa-a"><Inline text={it.a} /></div>
           </details>
         ))}

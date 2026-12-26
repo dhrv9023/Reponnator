@@ -31,20 +31,20 @@ export default function Rail({ view, filters, shown, onFilters, onEntry, onLayer
     <nav className="ar-rail" aria-label="Filters and legend">
       {view.meta.view === 'flow' && view.entries.length > 0 && <Entries view={view} onEntry={onEntry} />}
       {view.meta.view === 'deployment' && view.layers.length > 1 && (
-        <section><h3>Layer</h3><div className="ar-segment">{view.layers.map((l) => <button key={l} type="button" aria-pressed={view.layer === l} onClick={() => onLayer(l)}>{l === 'runtime' ? 'Runtime' : 'Automation'}</button>)}</div></section>
+        <section><h2>Layer</h2><div className="ar-segment">{view.layers.map((l) => <button key={l} type="button" aria-pressed={view.layer === l} onClick={() => onLayer(l)}>{l === 'runtime' ? 'Runtime' : 'Automation'}</button>)}</div></section>
       )}
       {types.length > 0 && (
         <section>
-          <h3>Relationships</h3>
+          <h2>Relationships</h2>
           {types.map(([t, n]) => <label key={t} className="ar-check"><input type="checkbox" checked={!filters.hidden.has(t)} onChange={() => toggleType(t)} />{RELATION[t] ?? t}<span>{n}</span></label>)}
-          <h3>Certainty</h3>
+          <h2>Certainty</h2>
           <label className="ar-check"><input type="checkbox" checked={filters.established} onChange={() => onFilters({ ...filters, established: !filters.established })} />Established</label>
           <label className="ar-check"><input type="checkbox" checked={filters.inferred} onChange={() => onFilters({ ...filters, inferred: !filters.inferred })} />Inferred</label>
           {off > 0 && <p className="ar-muted">{off} of {view.edges.length} arrows hidden by filters. <button type="button" className="ar-inline" onClick={() => onFilters({ hidden: new Set(), established: true, inferred: true })}>Show all</button></p>}
         </section>
       )}
       <section className="ar-legend">
-        <h3>Legend</h3>
+        <h2>Legend</h2>
         {(['established', 'mixed', 'inferred'] as const).filter((s) => states.has(s)).map((s) => (
           <p key={s} title={STATE[s].text}><svg width="34" height="8" aria-hidden="true"><path className={`ar-key ${s}`} d="M0 4H34" /></svg>{STATE[s].label}</p>
         ))}
@@ -67,11 +67,11 @@ function Entries({ view, onEntry }: { view: ArchitectureView; onEntry: (id: stri
   const groups = [...new Set(list.map((e) => e.type))];
   return (
     <section>
-      <h3>Entry point</h3>
+      <h2>Entry point</h2>
       {view.entries.length > 8 && <input className="ar-filter" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter" aria-label="Filter entry points" />}
       <div className="ar-entries">
         {groups.map((g) => (
-          <div key={g}><h4>{ENTRY_TYPE[g] ?? g}</h4>{list.filter((e) => e.type === g).map((e) => (
+          <div key={g}><h3>{ENTRY_TYPE[g] ?? g}</h3>{list.filter((e) => e.type === g).map((e) => (
             <button key={e.id} type="button" aria-pressed={e.id === view.entry} title={e.file} onClick={() => onEntry(e.id)}><span className="mono">{e.label}</span><small>{[!e.verified && 'candidate', e.reaches ? `reaches ${e.reaches} system${e.reaches > 1 ? 's' : ''}` : e.functions ? `${e.functions} function${e.functions > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</small></button>
           ))}</div>
         ))}

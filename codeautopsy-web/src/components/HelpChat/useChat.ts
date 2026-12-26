@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { FLOW, FlowOption } from "./chatFlow";
-import { KNOWLEDGE_CARD } from "./knowledgeCard";
+import { apiClient } from "../../api/client";
 
 export interface ChatMessage {
   id: string;
@@ -34,7 +34,7 @@ export function useChat() {
   const [isTransitioningOptions, setIsTransitioningOptions] = useState<boolean>(false);
 
   // To prevent multiple trigger timeouts and duplicate messages
-  const typingTimeoutRef = useRef<any>(null);
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Generate UUID on mount
   useEffect(() => {
@@ -265,38 +265,8 @@ export function useChat() {
     setIsTyping(true);
 
     try {
-      const apiKey = import.meta.env.VITE_GROQ_API_KEY || "";
-      const model = import.meta.env.VITE_GROQ_MODEL || "llama-3.3-70b-versatile";
-
-      if (!apiKey) {
-        throw new Error("API key is not configured.");
-      }
-
-      // Call Groq API with the detailed System Knowledge Card
-      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${apiKey}`
-        },
-        body: JSON.stringify({
-          model: model,
-          temperature: 0.5,
-          max_tokens: 800,
-          messages: [
-            { role: "system", content: KNOWLEDGE_CARD },
-            { role: "user", content: question }
-          ]
-        })
-      });
-
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        throw new Error(errorData?.error?.message || `HTTP ${res.status}`);
-      }
-
-      const data = await res.json();
-      const botResponse = data?.choices?.[0]?.message?.content || "No response received.";
+      // The backend holds the provider key and the system prompt.
+      const { answer: botResponse } = await apiClient.askHelp(question);
 
       setMessages((prev) => [
         ...prev,
@@ -307,14 +277,14 @@ export function useChat() {
           timestamp: new Date(),
         },
       ]);
-    } catch (err: any) {
-      console.error("Groq API Error:", err);
+    } catch (err: unknown) {
+      console.error("Help chat error:", err);
       setMessages((prev) => [
         ...prev,
         {
           id: `bot-manual-err-${Date.now()}`,
           type: "bot",
-          text: `⚠️ Groq API issue: ${err.message || "Failed to fetch response."}\n\nPlease check your internet connection or the configured API keys.`,
+          text: `⚠️ ${(err instanceof Error && err.message) || "Failed to fetch response."}`,
           timestamp: new Date(),
         },
       ]);

@@ -1,0 +1,18 @@
+id,phi4-mini,note
+D1,wrong,"says a parcel cannot be express when express is not passed; the gold tier makes it express without a surcharge"
+D2,right,
+D3,right,
+D4,right,
+M1,partial,"window_closed and nothing stored are right; the status 410 is missing"
+M2,partial,"202 and the outbox are right; the tries count is not incremented here, and that the parcel is saved is missing"
+M3,right,
+E1,right,
+E2,right,
+F1,right,
+F2,right,
+F3,right,
+F4,right,
+F5,right,
+S1,partial,"names only the None of ClaimStore.load; the note below the answer lists both functions"
+N1,right,
+U1,right,

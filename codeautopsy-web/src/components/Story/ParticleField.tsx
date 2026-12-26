@@ -31,7 +31,7 @@ export function ParticleField() {
 
     const resize = () => {
       canvas.width = window.innerWidth;
-      canvas.height = document.documentElement.scrollHeight;
+      canvas.height = window.innerHeight; // the canvas is position:fixed, so viewport-sized
       initParticles();
     };
 
@@ -54,7 +54,7 @@ export function ParticleField() {
     window.addEventListener('resize', resize);
 
     const onMouseMove = (e: MouseEvent) => {
-      mouseRef.current = { x: e.clientX + window.scrollX, y: e.clientY + window.scrollY };
+      mouseRef.current = { x: e.clientX, y: e.clientY };
     };
     window.addEventListener('mousemove', onMouseMove);
 

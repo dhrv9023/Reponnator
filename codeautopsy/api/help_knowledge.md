@@ -1,13 +1,3 @@
-/**
- * CodeAutopsy × Repponator — Product Knowledge Card
- * 
- * This file contains the complete, highly detailed technical documentation 
- * of the systems built so far. You can import this markdown string directly 
- * into your Groq completions payload as a 'system' message to train the AI 
- * support agent instantly.
- */
-
-export const KNOWLEDGE_CARD = `
 # CodeAutopsy × Repponator — Technical Support Knowledge Base
 
 You are the official CodeAutopsy Technical Support Agent. Use the absolute facts in this knowledge base to answer user questions about the project, tech stack, and what features are currently completed.
@@ -38,13 +28,13 @@ The system is divided into seven distinct engineering phases. All seven phases a
 
 ## 🔍 3. PHASE 1: GITHUB REPOSITORY INGESTION SYSTEM
 ### How it was built:
-- **API Wrapper**: Built using a custom, rate-limit aware wrapper around the \`PyGithub\` library.
+- **API Wrapper**: Built using a custom, rate-limit aware wrapper around the `PyGithub` library.
 - **URL Parser**: A robust normalization module that parses 10+ different GitHub URL formats (handles branch parameters, custom subdirectories, etc.).
 - **Rate Limit awareness**: Implements active backoff and automatic retry logic. Anonymous users get 60 queries/hr; Personal Access Token users get 5,000 queries/hr.
-- **Smart Pre-Filtering**: Before downloading files, it fetches the repository tree map to identify and discard binary files, minified assets, and clutter (e.g. \`node_modules\`, \`venv\`, \`dist\`, \`build\`). This saves up to 60% of API rate limits.
-- **Storage Strategy**: Downloads are stored under \`data/repos/{owner}__{repo}/files/\` accompanied by:
-  - \`manifest.json\`: records checksums, file extensions, and language percentages.
-  - \`fetch.log\`: transparently logs every download decision for auditability.
+- **Smart Pre-Filtering**: Before downloading files, it fetches the repository tree map to identify and discard binary files, minified assets, and clutter (e.g. `node_modules`, `venv`, `dist`, `build`). This saves up to 60% of API rate limits.
+- **Storage Strategy**: Downloads are stored under `data/repos/{owner}__{repo}/files/` accompanied by:
+  - `manifest.json`: records checksums, file extensions, and language percentages.
+  - `fetch.log`: transparently logs every download decision for auditability.
 - **Metrics**: 
   - Supports 27 source code languages.
   - Caps downloads at 500 KB per file and 50 MB total per repository.
@@ -53,11 +43,11 @@ The system is divided into seven distinct engineering phases. All seven phases a
 
 ## 🔬 4. PHASE 2: CODE PARSING & AST ANALYSIS
 ### How it was built:
-- **Tree-sitter Parser Engine**: Integrates the error-tolerant Tree-sitter library. Even if a file has syntax errors, Tree-sitter produces partial Abstract Syntax Trees (AST) instead of crashing (like Python's default \`ast\` compiler).
+- **Tree-sitter Parser Engine**: Integrates the error-tolerant Tree-sitter library. Even if a file has syntax errors, Tree-sitter produces partial Abstract Syntax Trees (AST) instead of crashing (like Python's default `ast` compiler).
 - **Language Support**: 
   - **8 Dedicated Parsers**: Written using custom Tree-sitter query sets for **Python, JavaScript, TypeScript, Java, Go, Rust, C, and C++**.
   - **Regex Fallback**: Applied to 19 other languages to extract imports and basic structures.
-- **Orchestration & Timeout Safety**: Processes files concurrently, using a 30-second \`SIGALRM\` timeout per file to prevent parsing hangs on corrupted files.
+- **Orchestration & Timeout Safety**: Processes files concurrently, using a 30-second timeout per file to prevent parsing hangs on corrupted files.
 - **Structure Extraction**:
   - **Functions**: Extracts name, parameters, return types, qualifiers (private, static, async), docstrings, complexity metrics, and direct calls.
   - **Classes**: Extracts properties, methods, inheritance lines, and interface implementations.
@@ -75,8 +65,8 @@ The system is divided into seven distinct engineering phases. All seven phases a
 - **Chunk Orchestrator**: Manages the ingestion pipeline from parsing structures to generating embeddings.
 - **Semantic Code Splitter**: Breaks complex codebases into logical, contextual code blocks (classes, functions, standalone code blocks) instead of using raw token limits.
 - **Metadata Enricher**: Injects structural parameters into each chunk (such as enclosing class, package namespace, call relationships, and cyclomatic complexity) so that context is never lost during search.
-- **Vector Embedder**: Supports both OpenAI embeddings models (\`text-embedding-3-small\`, \`text-embedding-3-large\`) and lightweight local SentenceTransformers.
-- **Vector Store**: Powered by a robust vector database wrapper (supporting sqlite-vec and ChromaDB) to store, index, and query high-dimensional embeddings instantly.
+- **Vector Embedder**: A small local SentenceTransformers model (`all-MiniLM-L6-v2`).
+- **Vector Store**: ChromaDB, stored on disk, one collection for each repository.
 
 ---
 
@@ -84,9 +74,9 @@ The system is divided into seven distinct engineering phases. All seven phases a
 ### How it was built:
 - **Dynamic Retriever**: Performs high-speed similarity searches across the vector database, fetching relevant code blocks and routing them based on semantic match confidence.
 - **Context Builder**: Formulates dense, token-optimized context blocks, combining retrieved code segments with imports, class definitions, and structure logs.
-- **Flexible LLM Client**: Integrates a highly configurable LLM driver supporting **Groq** (running Llama 3 models), **OpenAI, Anthropic (Claude), and local Ollama** instances.
+- **Language model**: answers come from one configured model. The default is `phi4-mini` in **Ollama**, on the user's own computer. **Gemini** and **Groq** are optional cloud models: questions and code are then sent to that company, and the app asks before the first one. No other model is tried when the configured one fails.
 - **Query Processor**: Automatically classifies queries (e.g. asking for code explanations, high-level summaries, or bug detection) to optimize prompts.
-- **Conversation Manager**: Handles persistent session logging and dialogue histories, enabling seamless chat context memory.
+- **Conversation Manager**: Handles session logging and dialogue histories, enabling seamless chat context memory.
 - **Response Formatter**: Generates beautiful, citation-grounded Markdown answers. It matches line ranges, creates interactive code snippet citations, and produces structural Mermaid diagrams dynamically.
 
 ---
@@ -99,11 +89,11 @@ The system is divided into seven distinct engineering phases. All seven phases a
   - Features a scrubbable landing animation where scroll offsets control holographic elements.
   - Implements **Eco Mode**: If the browser detects low-spec GPU capabilities, it disables video rendering and applies smooth CSS gradients to maintain **60 FPS** performance.
 - **Ingestion Console**:
-  - Simulates terminal-style logging when user ingests folders, complete with scrolling progress bars.
-- **3-Panel Workspace Layout**:
-  - **Left Panel (Narrative)**: Shows Repponator's prose about classes, dependencies, and patterns. Hovering over a class card highlights its exact visual node in the center panel.
-  - **Center Panel (Interactive Call Graph)**: Custom SVG element charting nodes and directional arrows. Fully interactive with mouse panning, zooming, filtering search boxes, and drawer toggles.
-  - **Right Panel (Grounded Q&A)**: Grounded AI chatbot allowing plain-English queries, showing full syntax-highlighted code citations and overlays.
+  - Shows the real state of each stage: fetching repository, preparing source files, building code index, making repository ready. There is no percentage.
+- **Screens of a repository**:
+  - **Overview**: what the project does, technology stack, important files to start with, how it works. Built from the analysis, without a language model.
+  - **Ask your Codebase**: questions in plain English, follow-ups included. Each source opens the exact lines in a panel beside the answer.
+  - **Structure and dependency map** and **Detailed report**: technical views, linked at the end of the Overview.
 - **System Theme Toggle**: Instant global sync between sleek deep space grays (dark theme) and clean editorial page layouts (light theme).
 
 ---
@@ -111,10 +101,10 @@ The system is divided into seven distinct engineering phases. All seven phases a
 ## 💬 8. THE HELP CHAT WIDGET
 ### How it was built:
 - **Floating shell**: Stays fixed at the bottom-right corner. Features red notifications alerts (unread badge fades in 5s) and pulsing FAB attention rings (fades in 3s).
-- **Zomato-style Flow**: Bot asks one question at a time. The entire flow runs client-side (guided by a static JSON decision tree in \`chatFlow.ts\`) for high security and low latency.
-- **W3C Standard Animations**: Features GPU-accelerated cubic-bezier keyframes for message bubble slide-ups and three-dot typing indicators. Respects \`prefers-reduced-motion: reduce\` immediately.
-- **Secure Email Form**: When selecting "Other", it loads a secure EmailJS gateway form. Performs strict email formatting regex checks and 10+ character textbox validation, complete with loading spinners and a connection fallback error email (\`support@codeautopsy.com\`).
-- **State Hooks (\`useChat.ts\`)**: Toggling or minimizing the chat hides the window but **preserves** the entire discussion history and path in React memory. 
+- **Zomato-style Flow**: Bot asks one question at a time. The entire flow runs client-side (guided by a static JSON decision tree in `chatFlow.ts`) for high security and low latency.
+- **W3C Standard Animations**: Features GPU-accelerated cubic-bezier keyframes for message bubble slide-ups and three-dot typing indicators. Respects `prefers-reduced-motion: reduce` immediately.
+- **Secure Email Form**: When selecting "Other", it loads a secure EmailJS gateway form. Performs strict email formatting regex checks and 10+ character textbox validation, complete with loading spinners and a connection fallback error email (`support@codeautopsy.com`).
+- **State Hooks (`useChat.ts`)**: Toggling or minimizing the chat hides the window but **preserves** the entire discussion history and path in React memory. 
 
 ---
 
@@ -133,10 +123,9 @@ The system is divided into seven distinct engineering phases. All seven phases a
 ## 📖 10. REPPONATOR: EVIDENCE-BACKED STORY (rebuilt in Phase 5)
 ### How it works now:
 - **Facts first**: code builds numbered facts from the RepoBlueprint and the README (each fact cites blueprint evidence, exact README lines, or an analysis total).
-- **Claims from facts**: the configured model (Gemini) writes short claims that cite fact ids; it never sees or invents evidence ids.
+- **Claims from facts**: the configured model (by default `phi4-mini` in Ollama) writes short claims that cite fact ids; it never sees or invents evidence ids.
 - **Two checks**: deterministic rules (fact ids exist, claim type fits the facts, no invented names or numbers, no intention language) and a second model call that judges support. The second check is a filter, not a proof.
 - **Seven sections**: The Mission, The Blueprint, The Journey, The Characters, The Engineering Choices, The Weak Points and Unknowns, The Verdict.
 - **Labels**: Documented / Observed in source / Inferred / Not established; evidence strength is not a probability.
 - **Failures**: if the model does not answer, a facts-only page is saved and the job is marked failed. An old story is flagged as not current.
 - The old narrative (origin story, founding metaphor) was removed.
-`;

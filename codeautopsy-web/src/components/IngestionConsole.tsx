@@ -1,334 +1,152 @@
-import { useEffect, useState, useRef } from 'react';
-import { apiClient } from '../api/client';
+/**
+ * IngestionConsole — the analysis page: analyses one repository and shows what the backend is really doing.
+ *
+ * Stages: fetch → prepare → index, each a backend job polled by `useJobPoller`, then the first request for the overview, which is
+ * what "ready" means. A stage is marked done only when that is so, and there is no overall percentage. Fetch and prepare are
+ * required; a failed index leaves the overview usable and says what is missing. The detailed report is not written here: it is the
+ * slowest part and needs a language model, so it is made on request from its own page. Running it again is safe: the backend skips finished stages, and a job that is
+ * already running is followed instead of started twice (so a page reload re-attaches).
+ */
+import { useEffect, useRef, useState } from 'react';
+import { ApiError, apiClient, type JobResponse } from '../api/client';
 import { useJobPoller } from '../hooks/useJobPoller';
 
 interface IngestionConsoleProps {
   repoUrl: string;
+  /** fetch from GitHub again and redo every stage */
+  fresh?: boolean;
   onComplete: (repoKey: string) => void;
   onCancel?: () => void;
 }
 
-/**
- * IngestionConsole — runs the whole analysis pipeline for one repo URL and narrates it.
- *
- * Sequence (each step is a backend background job that is polled by `useJobPoller`):
- * ingest → parse → chunk/embed → diagram + story in parallel. `progress` (0–100) is cumulative
- * across phases (the poller maps each phase into its own range: ingest 0–30, parse 30–55,
- * chunk 55–80, diagram/story 80–100). `logs` is the terminal-style output; on failure the error is
- * shown instead of reporting success. `onComplete(repoKey)` hands the finished repo to the Workspace.
- */
-export default function IngestionConsole({ repoUrl, onComplete, onCancel }: IngestionConsoleProps) {
-  const [logs, setLogs] = useState<string[]>([]);
-  const [progress, setProgress] = useState(0);
-  const [phase, setPhase] = useState('Initializing pipeline...');
-  const [error, setError] = useState<string | null>(null);
-  const [retryCount, setRetryCount] = useState(0);
-  const containerRef = useRef<HTMLDivElement>(null);
+type StageId = 'ingest' | 'parse' | 'chunk' | 'ready';
+type State = 'waiting' | 'queued' | 'running' | 'done' | 'failed';
+interface Stage { state: State; detail: string }
+
+/** `failed` says what a failure of the stage means for the user; the backend's own message follows it. */
+const STAGES: { id: StageId; title: string; what: string; failed: string }[] = [
+  { id: 'ingest', title: 'Fetching repository', what: 'Downloads the files of one commit from GitHub.', failed: 'The files could not be downloaded, so nothing else can run.' },
+  { id: 'parse', title: 'Preparing source files', what: 'Reads the code: files, functions, routes and what they use.', failed: 'The code could not be read, so the later stages did not run.' },
+  { id: 'chunk', title: 'Building code index', what: 'Makes the code searchable, so questions can be answered from it.', failed: 'You cannot ask questions until this succeeds. The overview still works.' },
+  { id: 'ready', title: 'Making repository ready', what: 'Puts the overview together.', failed: 'The overview could not be put together.' },
+];
+const WAITING: Record<StageId, Stage> = { ingest: { state: 'waiting', detail: '' }, parse: { state: 'waiting', detail: '' }, chunk: { state: 'waiting', detail: '' }, ready: { state: 'waiting', detail: '' } };
+const MARK: Record<State, string> = { waiting: '○', queued: '○', running: '●', done: '✓', failed: '✕' };
+const LABEL: Record<State, string> = { waiting: 'Waiting', queued: 'Queued', running: 'Running', done: 'Done', failed: 'Failed' };
+
+export default function IngestionConsole({ repoUrl, fresh = false, onComplete, onCancel }: IngestionConsoleProps) {
+  const [stages, setStages] = useState(WAITING);
+  const [repoKey, setRepoKey] = useState<string | null>(null);
+  const [finished, setFinished] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const { pollJobStatus, stopPolling } = useJobPoller();
-
-  // Helper to add timestamped console logs
-  const addLog = (text: string) => {
-    setLogs(prev => [...prev, text]);
-  };
+  const done = useRef(onComplete);                  // the caller may pass a new function on every render; that must not restart the analysis
+  useEffect(() => { done.current = onComplete; }, [onComplete]);
 
   useEffect(() => {
-    const runPipeline = async () => {
+    let cancelled = false;
+    const set = (id: StageId, state: State, detail = '') => { if (!cancelled) setStages((s) => ({ ...s, [id]: { state, detail } })); };
+    const message = (e: unknown) => (e instanceof Error ? e.message : 'The stage failed.');
+
+    /** Start the stage's job, or follow the one that is already running, and wait for its result. */
+    const run = async (id: StageId, key: string | null, start: () => Promise<JobResponse>): Promise<string> => {
+      set(id, 'running', 'Starting');
+      let jobId: string;
+      let detail = '';
       try {
-        setError(null);
-        setLogs([]);
-        setProgress(0);
-        setPhase('Connecting to server...');
-        
-        addLog(`🚀 Connecting to CodeAutopsy REST Gateway...`);
-        
-        // 1. Ingest Repo
-        addLog(`📦 Phase 1: Creating ingestion job for: ${repoUrl}`);
-        const ingestJob = await apiClient.ingestRepo(repoUrl);
-        addLog(`⚡ Job queued successfully! Ingestion Job ID: ${ingestJob.job_id}`);
-        const repoKey = await pollJobStatus(
-          ingestJob.job_id,
-          'ingest',
-          (step) => { addLog(`[INGEST] ${step}`); setPhase(step); },
-          setProgress
-        );
-        addLog(`✅ Ingestion completed! Local repository folder: data/repos/${repoKey}`);
-        setProgress(30);
- 
-        // 2. Parse Repo
-        addLog(`⚙️ Phase 2: Starting Abstract Syntax Tree (AST) parsing...`);
-        const parseJob = await apiClient.parseRepo(repoKey);
-        addLog(`⚡ Parse job queued! Job ID: ${parseJob.job_id}`);
-        await pollJobStatus(
-          parseJob.job_id,
-          'parse',
-          (step) => { addLog(`[PARSE] ${step}`); setPhase(step); },
-          setProgress
-        );
-        addLog(`✅ Syntactic parsing complete! Call graph mappings saved.`);
-        setProgress(55);
- 
-        // 3. Chunk & Embed Repo
-        addLog(`🧠 Phase 3: Slicing code modules & vectorizing semantic tokens...`);
-        const chunkJob = await apiClient.chunkRepo(repoKey);
-        addLog(`⚡ Embedding job queued! Job ID: ${chunkJob.job_id}`);
-        await pollJobStatus(
-          chunkJob.job_id,
-          'chunk',
-          (step) => { addLog(`[CHUNK] ${step}`); setPhase(step); },
-          setProgress
-        );
-        addLog(`✅ Semantic chunk index compiled inside local ChromaDB vector store.`);
-        setProgress(80);
- 
-        // 4. Diagram & Narrative Story generation in parallel
-        addLog(`🎨 Generating the diagram and the evidence-backed story...`);
-        setPhase('Compiling visualization assets...');
-        const [diagramJob, storyJob] = await Promise.all([
-          apiClient.generateDiagram(repoKey),
-          apiClient.generateStory(repoKey)
-        ]);
- 
-        await Promise.all([
-          pollJobStatus(
-            diagramJob.job_id,
-            'diagram',
-            (step) => { addLog(`[DIAGRAM] ${step}`); setPhase(step); },
-            setProgress
-          ),
-          // The story needs the language model. If it does not answer, the backend saves a facts-only page and marks the
-          // job failed; that must not hide the analysis, so the failure is logged and the pipeline continues.
-          pollJobStatus(
-            storyJob.job_id,
-            'story',
-            (step) => { addLog(`[STORY] ${step}`); setPhase(step); },
-            setProgress
-          ).catch((e: unknown) => {
-            addLog(`⚠️ [STORY] ${e instanceof Error ? e.message : 'story generation failed'} — the Story page shows the facts-only version.`);
-            return repoKey;
-          })
-        ]);
-        
-        addLog(`🎉 Pipeline completed perfectly! Loading Workspace panel...`);
-        setProgress(100);
-        setPhase('Loading Workspace...');
- 
-        setTimeout(() => {
-          onComplete(repoKey);
-        }, 1200);
- 
-      } catch (err: any) {
-        console.error(err);
-        const errMsg = err.message || "An unexpected error occurred in the pipeline.";
-        setError(errMsg);
-        addLog(`❌ PIPELINE EXCEPTION: ${errMsg}`);
-        setPhase('Pipeline failed');
+        jobId = (await start()).job_id;
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 409)) throw e;
+        const known = key ?? repoUrl.split('/').slice(3, 5).join('__');
+        const active = (await apiClient.listJobs(known)).find((j) => j.phase === id && (j.status === 'running' || j.status === 'queued'));
+        if (!active) throw e;
+        jobId = active.job_id;
       }
+      return pollJobStatus(jobId, id, (step) => { detail = step; set(id, 'running', step); }, () => undefined, (status) => { if (status === 'queued') set(id, 'queued', 'Waiting for a free worker.'); else if (status === 'running') set(id, 'running', detail); });
     };
- 
-    runPipeline();
- 
-    return () => {
-      stopPolling();
+
+    const pipeline = async () => {
+      setStages(WAITING);
+      setFinished(false);
+      let key: string;
+      let stage: StageId = 'ingest';
+      try {
+        key = await run('ingest', null, () => apiClient.ingestRepo(repoUrl, fresh));
+        if (cancelled) return;
+        setRepoKey(key);
+        set('ingest', 'done', key.replace('__', '/'));
+        stage = 'parse';
+        await run('parse', key, () => apiClient.parseRepo(key, fresh));
+        set('parse', 'done');
+      } catch (e) {
+        set(stage, 'failed', message(e));
+        return;
+      }
+      if (cancelled) return;
+      let complete = true;
+      try {
+        await run('chunk', key, () => apiClient.chunkRepo(key, fresh));
+        set('chunk', 'done');
+      } catch (e) {
+        complete = false;
+        set('chunk', 'failed', message(e));
+      }
+      if (cancelled) return;
+      try {
+        set('ready', 'running');
+        await apiClient.getBrief(key);
+        set('ready', 'done', complete ? '' : 'The overview is ready. Questions are not.');
+      } catch (e) {
+        complete = false;
+        set('ready', 'failed', message(e));
+      }
+      if (cancelled) return;
+      setFinished(true);
+      if (complete) done.current(key);
     };
-  }, [repoUrl, retryCount]);
 
-  // Auto-scroll log console to bottom
-  useEffect(() => {
-    if (containerRef.current) {
-      containerRef.current.scrollTop = containerRef.current.scrollHeight;
-    }
-  }, [logs]);
+    // deferred so that React's development double-mount does not start the pipeline twice
+    const timer = setTimeout(pipeline, 0);
+    return () => { cancelled = true; clearTimeout(timer); stopPolling(); };
+  }, [repoUrl, attempt, fresh, pollJobStatus, stopPolling]);
 
+  // a failed index does not stop the rest; a failed download or preparation does
+  const stopped = stages.ingest.state === 'failed' || stages.parse.state === 'failed';
+  const analysed = repoKey !== null && stages.parse.state === 'done';
+  const ended = finished || stopped;
+  const name = repoUrl.split('/').slice(3, 5).join('/');
+  const summary = !ended ? 'You can leave this page. A stage that has started keeps running; the remaining ones start when you come back.'
+    : analysed ? 'The repository can be opened, but not everything worked.' : 'The analysis stopped. Retrying continues with the unfinished stages.';
   return (
-    <div
-      className="glass shadow-xl fade-in"
-      style={{
-        width: '100%',
-        maxWidth: '700px',
-        background: 'var(--terminal-bg)',
-        borderRadius: '16px',
-        padding: '24px',
-        color: 'var(--terminal-text)',
-        fontFamily: 'var(--font-mono)',
-        zIndex: 10,
-        position: 'relative',
-      }}
-    >
-      {/* Header bar */}
-      <div
-        style={{
-          display:        'flex',
-          alignItems:     'center',
-          justifyContent: 'space-between',
-          borderBottom:   '1px solid rgba(255,255,255,0.08)',
-          paddingBottom:  '16px',
-          marginBottom:   '20px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#ef4444' }} />
-          <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#eab308' }} />
-          <span style={{ width: '12px', height: '12px', borderRadius: '50%', backgroundColor: '#22c55e' }} />
-          <span style={{ marginLeft: '12px', color: 'rgba(255,255,255,0.5)', fontSize: '14px', fontWeight: 500 }}>codeautopsy-terminal</span>
-        </div>
-        <span style={{ color: 'rgba(255,255,255,0.3)', fontSize: '12px', fontWeight: 500 }}>v1.0.0</span>
-      </div>
-
-      {/* Progress log stream */}
-      <div
-        ref={containerRef}
-        className="custom-scrollbar"
-        style={{
-          height: '260px',
-          overflowY: 'auto',
-          fontSize: '13px',
-          lineHeight: '1.7',
-          marginBottom: '18px',
-        }}
-      >
-        <div style={{ color: '#888', marginBottom: '10px', fontWeight: 500 }}>[INIT] Launching backend repository engine...</div>
-        {logs.map((log, index) => (
-          <div key={index} style={{ marginBottom: '6px', opacity: 0.95 }}>
-            <span style={{ color: log.startsWith('❌') ? '#ef4444' : log.startsWith('✅') ? '#22c55e' : '#666', marginRight: '10px', fontWeight: 600 }}>&gt;</span>
-            {log}
-          </div>
-        ))}
-        {!error && <div className="cursor-blink" style={{ width: '8px', height: '16px', backgroundColor: 'var(--terminal-text)' }} />}
-      </div>
-
-      {/* Error state */}
-      {error && (
-        <div style={{ display: 'flex', gap: '12px', marginTop: '10px', marginBottom: '20px' }}>
-          <button
-            onClick={() => {
-              setError(null);
-              setLogs([]);
-              setProgress(0);
-              setPhase('Retrying pipeline...');
-              setRetryCount(c => c + 1);
-            }}
-            style={{
-              padding: '8px 16px',
-              borderRadius: '6px',
-              backgroundColor: '#ef4444',
-              color: '#fff',
-              border: 'none',
-              fontWeight: 'bold',
-              cursor: 'pointer',
-              fontSize: '12px'
-            }}
-          >
-            Retry Pipeline
-          </button>
-          {onCancel && (
-            <button
-              onClick={onCancel}
-              style={{
-                padding: '8px 16px',
-                borderRadius: '6px',
-                backgroundColor: 'rgba(255,255,255,0.1)',
-                color: 'var(--text-primary)',
-                border: 'none',
-                fontWeight: 'bold',
-                cursor: 'pointer',
-                fontSize: '12px'
-              }}
-            >
-              Go Back
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Multi-stage pipeline stepper */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(4, 1fr)',
-          gap: '8px',
-          marginBottom: '16px',
-          paddingBottom: '16px',
-          borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-        }}
-      >
-        {[
-          { label: '1. Ingest', minProgress: 0, maxProgress: 30 },
-          { label: '2. Parse AST', minProgress: 30, maxProgress: 55 },
-          { label: '3. Embed Vault', minProgress: 55, maxProgress: 80 },
-          { label: '4. Visualize', minProgress: 80, maxProgress: 100 },
-        ].map((step) => {
-          const isDone = progress >= step.maxProgress;
-          const isCurrent = progress >= step.minProgress && progress < step.maxProgress;
+    <div className="pd-page narrow">
+      <header>
+        <h1>{ended ? `Analysis of ${name}` : `Analysing ${name}`}</h1>
+        <p className="pd-meta pd-mono pd-muted">{repoUrl}</p>
+        <p className="pd-lead">{summary}</p>
+      </header>
+      <ol className="pd-stage-list" aria-live="polite">
+        {STAGES.map((s) => {
+          const { state, detail } = stages[s.id];
           return (
-            <div
-              key={step.label}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '4px',
-                opacity: isDone || isCurrent ? 1 : 0.4,
-              }}
-            >
-              <div
-                style={{
-                  height: '4px',
-                  borderRadius: '2px',
-                  background: isDone
-                    ? '#22c55e'
-                    : isCurrent
-                    ? '#38bdf8'
-                    : 'rgba(255, 255, 255, 0.1)',
-                  transition: 'background 0.3s ease',
-                }}
-              />
-              <span
-                style={{
-                  fontSize: '11px',
-                  fontWeight: isCurrent ? 700 : 500,
-                  color: isDone
-                    ? '#22c55e'
-                    : isCurrent
-                    ? '#38bdf8'
-                    : 'rgba(255, 255, 255, 0.5)',
-                }}
-              >
-                {step.label} {isDone && '✓'}
-              </span>
-            </div>
+            <li key={s.id} className={`pd-stage ${state}`}>
+              <span className="pd-mark" aria-hidden="true">{MARK[state]}</span><b>{s.title}</b><em>{LABEL[state]}</em>
+              <div>{state === 'failed' ? <><p>{s.failed}</p><Detail text={detail} /></> : <p>{detail || s.what}</p>}</div>
+            </li>
           );
         })}
-      </div>
-
-      {/* Progress indicator bar */}
-      <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '18px' }}>
-        <div
-          style={{
-            display:        'flex',
-            justifyContent: 'space-between',
-            alignItems:     'center',
-            fontSize:       '13px',
-            marginBottom:   '10px',
-            color:          'rgba(255,255,255,0.7)',
-            fontWeight:     500,
-          }}
-        >
-          <span>{phase}</span>
-          <span style={{ fontWeight: 600 }}>{progress}%</span>
-        </div>
-        <div style={{ width: '100%', height: '8px', background: 'rgba(255,255,255,0.08)', borderRadius: '999px', overflow: 'hidden' }}>
-          <div
-            style={{
-              width: `${progress}%`,
-              height: '100%',
-              background: error 
-                ? 'linear-gradient(90deg, #ef4444, #b91c1c)' 
-                : 'linear-gradient(90deg, var(--terminal-text), var(--accent-green))',
-              transition: 'width 0.4s cubic-bezier(0.4, 0, 0.2, 1)',
-              borderRadius: '999px',
-            }}
-          />
-        </div>
+      </ol>
+      <div className="pd-actions pd-block">
+        {analysed && <button type="button" className="pd-button primary" onClick={() => onComplete(repoKey)}>{finished ? 'Open the overview' : 'Open what is ready'}</button>}
+        {ended && <button type="button" className={`pd-button ${analysed ? '' : 'primary'}`} onClick={() => setAttempt((n) => n + 1)}>Retry unfinished stages</button>}
+        {onCancel && <button type="button" className="pd-button" onClick={onCancel}>All repositories</button>}
       </div>
     </div>
   );
+}
+
+/** The backend's message: shown when it is one readable sentence or two, folded when it is a dump. */
+function Detail({ text }: { text: string }) {
+  if (!text) return null;
+  if (text.length <= 220 && !text.includes('\n')) return <p>Reason: {text}</p>;
+  return <details className="pd-detail"><summary>Technical detail</summary><pre>{text}</pre></details>;
 }

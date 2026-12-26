@@ -245,14 +245,15 @@ def test_no_planted_secret_reaches_the_output(ev, tmp_path):
 
 @pytest.mark.parametrize("raw,gone", [
     ("postgres://u:topsecret@h/db", "topsecret"), ("AWS_SECRET_ACCESS_KEY=abcd1234", "abcd1234"), ("curl -H 'Authorization: Bearer abcdef123'", "abcdef123"),
-    ("ghp_abcdefghijklmnopqrstuv", "ghp_abc"), ("--token xyz987", "xyz987"), ('password: "p w"', "p w"),
+    ("ghp_abcdefghijklmnopqrstuv", "ghp_abc"), ("--token xyz987", "xyz987"), ('password: "p w"', "p w"), ("password = 123456", "123456"), ("PIN_TOKEN=4711", "4711"),
 ])
 def test_redact_text(raw, gone):
     out = redact_text(raw)
     assert gone not in out and MASK in out and redact_text(out) == out
 
 
-@pytest.mark.parametrize("text", ["npm run build", "python -m uvicorn api.main:app --port 8000", "${DB_PASSWORD}", "actions/checkout@v4", "src/a_very_long_module_name_without_secrets/index.ts"])
+@pytest.mark.parametrize("text", ["npm run build", "python -m uvicorn api.main:app --port 8000", "${DB_PASSWORD}", "actions/checkout@v4", "src/a_very_long_module_name_without_secrets/index.ts",
+                                  "ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7"])
 def test_redaction_leaves_ordinary_text_alone(text):
     assert redact_text(text) == text
 

@@ -581,15 +581,17 @@ Standard library used: {stdlib_imports}
 # ---------------------------------------------------------------------------
 # LLM Configuration
 # ---------------------------------------------------------------------------
-LLM_PROVIDER: str = "gemini"           # "ollama", "gemini", or "groq" (default: gemini)
-                                       # Read from .env: LLM_PROVIDER
-OLLAMA_BASE_URL: str = "http://localhost:11434"
-OLLAMA_MODEL: str = "mistral"          # or "codellama", "llama3"
-                                       # Read from .env: OLLAMA_MODEL
-# Pinned: the "-latest" alias moves between models and was returning 503s.
-# Override with GEMINI_MODEL in .env.
-GEMINI_MODEL: str = "gemini-2.5-flash"
-# Gemini 2.5 models spend hidden "thinking" tokens out of max_output_tokens
+LLM_PROVIDER: str = "ollama"           # "ollama" (this computer), "gemini" or "groq" (cloud, only when chosen in .env: LLM_PROVIDER)
+OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL") or "http://localhost:11434"      # from a container, the host's Ollama has another address
+OLLAMA_MODEL: str = "phi4-mini"        # most right answers of the local models measured (docs/evaluation/ANSWER_QUALITY_RESULTS.md); .env: OLLAMA_MODEL
+# Context window asked for on every call (.env: OLLAMA_NUM_CTX). The server default on a small GPU is 4096, and a
+# longer prompt is then cut from the start without any error.
+OLLAMA_NUM_CTX: int = 8192
+# Longest wait for one local generation (.env: OLLAMA_TIMEOUT_S). Closing the request also stops the server's work.
+OLLAMA_TIMEOUT_S: float = 600.0
+# Optional cloud model, used only with LLM_PROVIDER=gemini. Pinned: a "-latest" alias moves between models. Override with GEMINI_MODEL in .env.
+GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+# Gemini models can spend hidden "thinking" tokens out of max_output_tokens
 # (2,303 of a 2,400 budget on a measured story run), truncating answers.
 # This headroom is added on top of every caller's visible-answer budget.
 GEMINI_THINKING_HEADROOM_TOKENS: int = 8192
@@ -605,6 +607,9 @@ TOP_K_SEMANTIC: int = 15               # Initial heuristic — not benchmarked a
                                        # Q&A set before changing.
 TOP_K_KEYWORD: int = 10                # Initial heuristic paired with TOP_K_SEMANTIC.
                                        # 15 semantic + 10 keyword = 25 candidates before dedup.
+HYDE_ENABLED: bool = False             # An invented code sample as a second search text. Measured on 85 questions: the deciding
+                                       # code reached the prompt equally often without it, it costs a model call (2 s) for each
+                                       # question, and its changing text made the evidence differ from one run to the next.
 TOP_K_HYDE: int = 8                    # Initial heuristic. HyDE benefit is validated on
                                        # code-specific embedding models (CodeBERT, UniXcoder).
                                        # all-MiniLM-L6-v2 is a general sentence-pair model;
@@ -652,14 +657,21 @@ MAX_HISTORY_TOKENS: int = 800          # max tokens from history to include
                                        # in each subsequent turn's context
 
 # ---------------------------------------------------------------------------
-# Confidence thresholds
+# Reranking
 # ---------------------------------------------------------------------------
-HIGH_CONFIDENCE_THRESHOLD: float = 0.75   # Initial heuristic — no calibration data.
-                                          # A combined_score of 0.75 is treated as high
-                                          # confidence, but whether 0.74 is actually
-                                          # "low confidence" has not been validated against
-                                          # a labelled answer-quality dataset.
-MEDIUM_CONFIDENCE_THRESHOLD: float = 0.50  # Initial heuristic — paired with HIGH above.
+# Off by default: on the held-out questions of the second-repository benchmark the reranker did not clear the
+# bar set in advance, and it adds about 0.7 s on CPU (docs/evaluation/RETRIEVAL_BENCHMARK.md). Opt in with RERANK_ENABLED=true.
+RERANK_ENABLED: bool = os.getenv("RERANK_ENABLED", "false").strip().lower() in ("1", "true", "yes")
+# Diversity selection: 1.0 = none (the ranked order is kept). Lower values showed no held-out benefit.
+MMR_LAMBDA: float = float(os.getenv("MMR_LAMBDA", "1.0"))
+# Weight of the symbol-name and file-path BM25 field added to the content score (0 = content only).
+BM25_NAME_WEIGHT: float = float(os.getenv("BM25_NAME_WEIGHT", "0.0"))
+# Make "added"/"adding" match "add" in BM25 (Porter leaves them as "ad"). Off: measured on development questions only.
+BM25_REJOIN_DOUBLED_STEMS: bool = os.getenv("BM25_REJOIN_DOUBLED_STEMS", "false").strip().lower() in ("1", "true", "yes")
+# A reranking call slower than this is abandoned and the fusion order is used.
+RERANK_TIMEOUT_SECONDS: float = float(os.getenv("RERANK_TIMEOUT_SECONDS", "30"))
+# Characters of each chunk the reranker reads (the model also truncates at 512 tokens).
+RERANK_MAX_CHARS: int = 512
 
 # ---------------------------------------------------------------------------
 # Query classification keywords

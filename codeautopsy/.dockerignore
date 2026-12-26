@@ -1,0 +1,13 @@
+# Not part of the image: secrets, local data, environments, tests.  Without this file `COPY . .` put .env into an image layer.
+.env
+.env.*
+!.env.example
+venv/
+.venv/
+data/
+.cache/
+**/__pycache__/
+.pytest_cache/
+tests/
+eval/
+*.log

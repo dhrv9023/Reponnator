@@ -70,6 +70,9 @@ code uses. "Not found" covers ingested files only.
 Sheet: built from the current blueprint (hash); evidence ids exist with the same file and lines; files ingested and lines
 in range; documentation lines unchanged (sha256); every fact keeps a valid reference.
 
+Links: fact entity ids must exist in the blueprint; a view link must name a node or edge the built view draws, otherwise it is
+dropped. A request-link fact opens the `calls_api` relationship itself (`?view=architecture&edge=…`).
+
 Claim (each failure is a rejection reason): known section and type; one paragraph of 12–600 characters; 1–8 cited facts,
 all known (**unknown fact id → rejected**); documented claims cite documentation and say so; observed claims cite no
 documentation; inferred claims are worded as inferences; not-established claims cite a gap or discrepancy; claims resting
@@ -91,6 +94,9 @@ The verifier is a model reading the same facts: a filter, not a proof. Its behav
 The journey section always cites route coverage and where tracing stops (or that there are no routes); every discrepancy
 appears in choices or weak points; weak points has at least two claims; no section is empty. Missing content is added as
 the fact itself (`origin = fact`) and the story becomes `partial`.
+
+A test stand-in (`get_model_info()["is_fixture"]`) marks the story `generation.fixture`, and the page says it was not written by a
+language model.
 
 ## Failure handling
 
@@ -132,11 +138,28 @@ Two gaps from Phase 4 were traced to their cause and closed only where the targe
 
 ## Evaluation (`eval/story_eval.py`)
 
-Six labelled fixtures (`tests/story_fixtures.py`): simple library, web app, monorepo, external HTTP, queue-based,
-misleading README (README: PostgreSQL, Redis, Kubernetes; code: SQLite only). Labels were written from the fixture text
+Seven labelled fixtures (`tests/story_fixtures.py`): simple library, web app, monorepo, external HTTP, queue-based,
+database, misleading README (README: PostgreSQL, Redis, Kubernetes; code: SQLite only). Labels were written from the fixture text
 before the pipeline ran.
 
-RESULTS_PLACEHOLDER
+Run `python -m eval.story_eval` (from `codeautopsy/`, offline). Results 2026-12-20, in `eval/results/story_eval_scripted.json`:
+
+| Measure | Result | Kind of check |
+|---|---|---|
+| Fact labels (discrepancies, stores, services, route reach, API links) | 7 / 7 fixtures | deterministic |
+| Expected components present, none invented | 7 / 7 | deterministic |
+| Adversarial and valid claims through Layer A | 63 / 63 as expected | deterministic |
+| Sections non-empty, references valid | 7 / 7 | deterministic, stand-in model |
+| Provider error, invalid JSON, timeout | facts-only page, no model claims, error recorded | deterministic |
+| Misleading README: PostgreSQL, Redis, Kubernetes stated as used | all 3 rejected | deterministic |
+| Misleading README: invented behaviour about a real client ("encrypts every entry") | **kept** with an accept-all verifier | needs the semantic check |
+
+An example story is in `eval/results/story_fixture_example.md`. The fixtures and labels were written by the authors of the
+pipeline, so these numbers are regression checks, not accuracy on real repositories.
+
+`story_eval_live.json` and `story_review_live.md` record an earlier live run (2026-12-18, Gemini 2.5 Flash, fact rules
+version 1, reviewed by an AI assistant, not a person). It was not repeated, and **real provider output is not validated for
+the current code**.
 
 ## Limitations
 

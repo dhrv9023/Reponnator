@@ -9,11 +9,15 @@ Endpoints:
 - GET /api/architecture/{repo_key}/evidence  all evidence of one node or edge, paged
 - GET /api/architecture/{repo_key}/source    the source lines behind one evidence id, redacted
 - GET /api/architecture/{repo_key}/search    components, files, symbols, entry points, systems
+- GET /api/architecture/{repo_key}/brief     the repository Overview: about, stack, where to start reading, how it works
+- GET /api/architecture/{repo_key}/overview  Overview page (technology signature, structure, core files preview, observations)
+- GET /api/architecture/{repo_key}/key-files paged file index with roles; filter, search, sort
+- GET /api/architecture/{repo_key}/file      inspector of one file of the analysis
+- GET /api/architecture/{repo_key}/guide     per-part file listing (superseded by key-files; kept for existing clients)
 """
 
 import asyncio
 import logging
-import re
 import sys
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -21,10 +25,12 @@ from typing import Any, Literal, Optional
 from fastapi import APIRouter, Query, status
 
 from api.middleware import RepoNotFoundError
+from api.repo_paths import repo_folder
 from api.middleware.error_handler import CodeAutopsyAPIError
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 import architecture as arch
+from architecture import brief, keyfiles, overview, page_models as pages
 from blueprint import BlueprintError
 from config import DATA_DIR
 
@@ -32,7 +38,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 #: owner__repo as ingestion builds it.  No separators, so a key can never leave DATA_DIR.
-_REPO_KEY = re.compile(r"[A-Za-z0-9-]+__(?!\.+$)[A-Za-z0-9._-]+")
 
 ViewName = Literal["components", "context", "flow", "deployment"]
 
@@ -52,8 +57,8 @@ class UnknownArchitectureItemError(CodeAutopsyAPIError):
 
 
 def _folder(repo_key: str) -> Path:
-    folder = DATA_DIR / repo_key
-    if not _REPO_KEY.fullmatch(repo_key) or folder.resolve().parent != DATA_DIR.resolve() or not (folder / "manifest.json").exists():
+    folder = repo_folder(repo_key, DATA_DIR)
+    if not (folder / "manifest.json").exists():
         raise RepoNotFoundError(repo_key[:100])
     return folder
 
@@ -103,6 +108,52 @@ async def get_evidence(
 async def get_source(repo_key: str, evidence: str = Query(pattern=r"^(ev|be)_[0-9a-f]{16}$")):
     """The source lines one evidence id points at.  Secrets are redacted; paths cannot be requested."""
     return await _run(repo_key, lambda ix, folder: arch.source_excerpt(ix, folder, evidence))
+
+
+@router.get("/{repo_key}/guide")
+async def get_guide(repo_key: str):
+    """What is where: each part of the repository, its files, and what each file contains (from the blueprint only)."""
+    from architecture.guide import build_guide
+    return await _run(repo_key, lambda ix, _: build_guide(ix))
+
+
+_ROLE_PATTERN = "^(" + "|".join(keyfiles.ROLES) + ")?$"
+
+
+@router.get("/{repo_key}/brief", response_model=pages.Brief)
+async def get_brief(repo_key: str):
+    """What the repository is, what it is built with, where to start reading and how it works.  No model is called."""
+    return await _run(repo_key, lambda ix, folder: brief.build_brief(ix, folder))
+
+
+@router.get("/{repo_key}/overview", response_model=pages.Overview)
+async def get_overview(repo_key: str):
+    """The Overview page: introduction, technology signature, system structure, core files preview, observations.
+
+    Built from the blueprint alone; no graph is produced and no model is called.  The result is cached with the blueprint.
+    """
+    return await _run(repo_key, lambda ix, folder: overview.build_overview(ix, folder))
+
+
+@router.get("/{repo_key}/key-files", response_model=pages.KeyFilesPage)
+async def get_key_files(
+    repo_key: str,
+    q: str = Query(default="", max_length=120, description="Substring of the path, the one-line description or a reason"),
+    role: str = Query(default="", pattern=_ROLE_PATTERN, description="One role id; empty for all"),
+    sort: Literal["importance", "path", "role"] = "importance",
+    offset: int = Query(default=0, ge=0, le=100000),
+    limit: int = Query(default=60, ge=1, le=200),
+    everything: bool = Query(default=False, description="Also list application files that have no evidenced role"),
+    tests: bool = Query(default=False, description="Also list test files (they have no role and are not ranked)"),
+):
+    """One page of the key-file index: files with an evidenced role, most direct role first.  Facets always count the whole set."""
+    return await _run(repo_key, lambda ix, _: keyfiles.key_files(ix, q, role, sort, offset, limit, everything, tests))
+
+
+@router.get("/{repo_key}/file", response_model=pages.FileDetail)
+async def get_file(repo_key: str, path: str = Query(min_length=1, max_length=500, description="A path that is in the analysis; anything else is a 404")):
+    """Inspector of one file: roles and why, symbols, a redacted source excerpt, neighbouring files, evidence."""
+    return await _run(repo_key, lambda ix, folder: keyfiles.file_detail(ix, folder, path))
 
 
 @router.get("/{repo_key}/search")

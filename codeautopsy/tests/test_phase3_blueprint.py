@@ -162,6 +162,18 @@ class TestSnapshot:
             kept.append([f.path for f in file_fetcher.fetch_repository(client, "acme", "shop").files])
         assert kept == [["f0.py", "f1.py", "f2.py"]] * 2
 
+    def test_files_beyond_the_size_limit_are_not_downloaded(self, client, monkeypatch):
+        """The limit was applied after every file was in memory, so a huge repository was downloaded in full first."""
+        files = {f"f{i}.py": b"x = 1  #" + b"y" * 92 + b"\n" for i in range(6)}
+        connect(client, monkeypatch, FakeGitHub({OLD: files}, OLD))
+        monkeypatch.setattr(file_fetcher, "MAX_TOTAL_SIZE_BYTES", 350)
+        downloaded = []
+        monkeypatch.setattr(client, "_fetch_raw", lambda n, p, r: (downloaded.append(p), files[p])[1], raising=False)
+        r = file_fetcher.fetch_repository(client, "acme", "shop")
+        assert sorted(downloaded) == [f.path for f in r.files] == ["f0.py", "f1.py", "f2.py"]
+        assert [s.path for s in r.skipped_files if s.reason == "total size limit reached"] == ["f3.py", "f4.py", "f5.py"]
+        assert any("3 of 6 files were not downloaded" in w for w in r.warnings)
+
     def test_manifest_round_trip(self, client, monkeypatch, tmp_path):
         connect(client, monkeypatch, FakeGitHub(TWO_COMMITS, OLD))
         repo = storage.save_fetch_result(file_fetcher.fetch_repository(client, "acme", "shop"), tmp_path)

@@ -8,16 +8,17 @@ export const overview: Page = {
   status: 'implemented',
   summary: 'Project kya karta hai, kaise kaam karta hai, kaunsi technology kyun, aur abhi kya implemented hai vs kya sirf planned.',
   requires: [],
-  syncedWith: '2026-12-18',
+  syncedWith: '2026-12-20',
   blocks: [
     callout('info', 'Ye page kaise padhein', 'Ye page **jo code abhi repo mein hai** wahi describe karta hai. Jo cheezein future mein aani hain wo "Planned" label ke saath alag dikhai gayi hain. Har baat verified source files ya is session ke audit se aayi hai; jo verify nahi hui wo "unverified" likhi hai.'),
 
     h2('1. CodeAutopsy kya karta hai?', 'what'),
-    p('Aap ek **public GitHub repo ka URL** dete ho. CodeAutopsy us repo ko download karta hai, code ko **static analysis** se samajhta hai (code chalaye bina, AST padh kar), aur teen cheezein banata hai:'),
+    p('Aap ek **public GitHub repo ka URL** dete ho. CodeAutopsy us repo ko download karta hai, code ko **static analysis** se samajhta hai (code chalaye bina, AST padh kar), aur ye cheezein deta hai:'),
     ul(
-      '**Architecture views** — chaar interactive diagrams (components, system context, request flow, deployment), har arrow ke peeche evidence. Purana file-level graph Q&A workspace mein bacha hai.',
-      '**Repponator story** — 7 sections of claims; har claim facts aur evidence se juda, label ke saath (Documented / Observed / Inferred / Not established). Phase 5 mein dobara bana.',
-      '**RAG Q&A** — chat jo repo ke baare mein sawaalon ka jawab retrieval + LLM se deta hai.',
+      '**Overview**: project kya hai, stack, kahan se padhna shuru karein, kaise chalta hai. Bina LLM ke.',
+      '**Architecture views** (Overview ke neeche, "Structure and dependency map") — chaar interactive diagrams (components, system context, request flow, deployment), har arrow ke peeche evidence. Purana file-level graph ab screen par nahi hai.',
+      '**Detailed report** (code mein: story / Repponator; sirf maangne par banti hai) — 7 sections of claims; har claim facts aur evidence se juda, label ke saath (Documented / Observed / Inferred / Not established). Phase 5 mein dobara bana; claim se architecture relationship aur source line tak click kar sakte ho.',
+      '**Ask your Codebase** (RAG) — chat jo repo ke baare mein sawaalon ka jawab retrieval + LLM se deta hai.',
     ),
     h2('2. Kyun bana? (design principle)', 'why'),
     p('Zyaada tar tools batate hain "ye code kya karta hai". CodeAutopsy ka goal hai evidence-backed jawab: **"LLM repo ko explain karta hai, repo ko invent nahi karta."** RepoBlueprint (Phase 3) har fact ke saath evidence rakhta hai; architecture diagrams (Phase 4) aur story (Phase 5) usi se bante hain. Story mein model sirf facts se claims likhta hai, aur har claim do checks se guzarta hai. **RAG chat abhi blueprint use nahi karta** (Phase 6, planned), isliye goal poora nahi hua.'),
@@ -26,7 +27,7 @@ export const overview: Page = {
     { t: 'diagram', diagram: {
       kind: 'layers', caption: 'Layers (sirf wo jo repo mein hain). Frontend backend se HTTP REST (http://localhost:8000/api) par baat karta hai.',
       layers: [
-        { title: 'React frontend (codeautopsy-web)', sub: 'Hero → IngestionConsole → Workspace / Story / Academy', tone: 'info' },
+        { title: 'React frontend (codeautopsy-web)', sub: 'Submit → Analysis → Overview / Ask your Codebase (map, report aur Academy secondary)', tone: 'info' },
         { title: 'FastAPI (codeautopsy/api)', sub: 'routers: repos, parse, chunk, qa, diagram, story, jobs · SQLite job manager' },
         { title: 'Pipeline phases', sub: 'ingestion → parsing → chunking/embedding → rag · agent · diagram · story' },
         { title: 'Storage (local files, data/repos/<owner>__<repo>/)', sub: 'files/, parsed/*.json, chunks/ (+ChromaDB), diagram/, story/' },
@@ -60,13 +61,13 @@ export const overview: Page = {
       ['ChromaDB', 'Vector store', 'Local-first, infrastructure-free.'],
       ['BM25 (rank-bm25)', 'Keyword retrieval', 'Exact function-name match jo embeddings miss karte hain.'],
       ['LangGraph', 'Traversal agent', 'Multi-step graph traversal ko explicit state machine banata hai.'],
-      ['Groq / Gemini', 'LLM', 'Free tiers; provider config se switch.'],
+      ['Ollama (phi4-mini)', 'LLM (default)', 'Sawaal aur code isi computer par rehte hain. Gemini aur Groq optional hain; tab code cloud par jaata hai, isliye app pehle poochhti hai.'],
       ['FastAPI + aiosqlite', 'API + job state', 'Typed async API; jobs SQLite mein persist hote hain (README galat kehta hai ki in-memory hain).'],
       ['React 18 + Vite + Tailwind', 'Frontend', 'Fast dev loop; Academy bina nayi dependency ke bana hai.'],
     ),
     h2('6. Frontend ↔ backend kaise baat karte hain', 'frontend'),
     ul(
-      '`src/api/client.ts` mein saare REST calls hain (`API_BASE = http://localhost:8000/api`).',
+      '`src/api/client.ts` mein saare REST calls hain (address build ke time `VITE_API_BASE` se aata hai, default `http://localhost:8000/api`).',
       'Long-running kaam (parse, chunk, diagram, story) **jobs** hain: POST karne par `job_id` milta hai.',
       '`hooks/useJobPoller.ts` har job ke liye alag `setInterval` poll chalata hai (`GET /api/jobs/{id}`) jab tak COMPLETE/FAILED na ho.',
       '`App.tsx` view ko URL query params (`?view=…&repo=…`) mein rakhta hai; Academy `?view=academy&page=<slug>` use karta hai.',
@@ -82,10 +83,10 @@ export const overview: Page = {
     p('`call_graph.json` → `graph/call_graph_schema.normalize_call_graph` → NetworkX (`KnowledgeGraph`, `CodeKnowledgeGraph`). Details Phase 0 page par. Dhyaan: ye **static call graph** hai, execution graph nahi.'),
     h2('10. RAG kaise kaam karta hai', 'rag'),
     ul(
-      'Sawal → `query_processor` (type classify, entities, keywords, expansions, HyDE conceptual queries ke liye).',
-      '`HybridRetriever`: semantic (ChromaDB) + BM25 → **RRF (Reciprocal Rank Fusion)** + cross-encoder rerank; phir graph expansion (callers/callees).',
+      'Sawal → `query_processor` (follow-up ka subject, type classify, entities, keywords, HyDE conceptual queries ke liye).',
+      '`HybridRetriever`: semantic (ChromaDB) + BM25 → **RRF (Reciprocal Rank Fusion)** (cross-encoder rerank opt-in, default off); phir graph expansion (callers/callees).',
       '`context_builder` token budget (`MAX_CONTEXT_TOKENS = 3000`) ke andar chunks pack karta hai; LLM answer deta hai.',
-      '`faithfulness_guard` (citation check + NLI per-claim) aur `response_formatter` (citations).',
+      '`faithfulness_guard` (exact naam/route check + NLI per-claim) aur `response_formatter` (citations).',
     ),
     callout('warn', 'Honest status', 'Graph expansion Phase 0 se pehle khaali graph par chal raha tha, isliye uska actual retrieval-quality asar **abhi measure nahi hua**. Retrieval evaluation chalaya nahi gaya (models/LLM chahiye).'),
     h2('11. RepoBlueprint — central model (Phase 3)', 'blueprint'),
@@ -118,6 +119,38 @@ export const overview: Page = {
       { level: 'follow-up', q: 'Isme sabse bada weakness kya hai?', a: 'Static layer abhi partial hai (resolution 32–42%), aur chat abhi blueprint se bandha nahi (diagrams aur story bandh chuke hain). Story ka support check ek model hai, proof nahi. Kram: measurement (1A), resolution (1B), evidence (2), RepoBlueprint (3), diagrams (4), story (5). Agla kadam RAG hai (6, planned).' },
       { level: 'follow-up', q: 'Kya ye "GPT wrapper" hai?', a: 'Static layer (parsing, graphs, retrieval) real engineering hai, aur story mein model sirf aakhri kadam hai: facts code banata hai, model unse claims likhta hai, aur claims ko deterministic rules aur ek support check se guzarna padta hai. Chat (RAG) abhi purane tareeke se chalta hai — wahi bacha hua gap hai.' },
     ),
+    h2('Development setup aur testing (maintenance notes)', 'devsetup'),
+    h3('Python virtual environment'),
+    p('**venv** project ka apna alag Python package folder hai. Isse is project ke versions (torch 2.3.0, numpy 1.26) system ya doosre projects se nahi takraate. Python **3.12** chahiye, kyunki pinned packages ke wheels 3.15 ke liye nahi hain.'),
+    code('bash', `cd codeautopsy
+py -V:3.12 -m venv venv
+./venv/Scripts/python.exe -m pip install torch==2.3.0 --index-url https://download.pytorch.org/whl/cpu
+./venv/Scripts/python.exe -m pip install -r requirements.txt`, 'Windows'),
+    h3('Frontend dependencies'),
+    p('Node ka "venv" `node_modules` folder hai. `npm ci` bilkul wahi versions lagata hai jo `package-lock.json` mein likhe hain, aur lock file badalta nahi.'),
+    h3('Backend startup'),
+    p('`codeautopsy` folder ke andar se `uvicorn api.main:app` chalao, warna `api` module nahi milega. Keys `codeautopsy/.env` se load hoti hain.'),
+    h3('Test isolation'),
+    p('Test ko asli data kabhi chhoona nahi chahiye. `tests/conftest.py` har run ke liye naya temporary folder banata hai, saara data aur cache wahin bhejta hai, LLM keys khaali karta hai, aur `codeautopsy/data` par write karne ki koshish ko **hone se pehle** rok deta hai. ChromaDB native code se likhta hai, isliye uske liye alag guard hai.'),
+    h3('Integration-test fixtures'),
+    p('**Fixture** matlab test ke liye tayyar kiya hua saaman. Pehle RAG tests maan lete the ki aapne `pallets/itsdangerous` pehle se ingest kiya hai, isliye nayi machine par 4 errors aate the. Ab `tests/rag_fixtures.py` ek chhota repo khud likhta hai aur usse asli parse → chunk → embed pipeline se guzaarta hai. Sirf LLM nakli hai, aur network band.'),
+    callout('warn', 'Ye tests kya cover nahi karte', 'Cross-encoder reranker aur NLI faithfulness model in tests mein band hain. Reranker ka ordering logic ab `tests/test_reranker_reliability.py` mein nakli model se test hota hai, aur quality `eval/rerank_eval.py` se. Dekho: Reranker reliability page.'),
+    h3('Dependency vulnerability audit'),
+    p('`npm audit` poore tree ko known security advisories se milata hai; `npm audit --omit=dev` sirf wo packages dekhta hai jo user tak jaate hain. **Direct** matlab `package.json` mein likha hua, **transitive** matlab kisi aur package ke saath aaya. `npm audit fix` bina padhe mat chalao, versions badal jaate hain.'),
+    h3('Secrets backend par hi kyun'),
+    p('Frontend ka har code user ke browser mein jaata hai. `VITE_` ya `REACT_APP_` wali har value build ke time JavaScript file mein likh di jaati hai, koi bhi DevTools se padh sakta hai. Isliye LLM keys sirf backend ke `.env` mein honi chahiye.'),
+    h3('Path traversal aur containment check'),
+    p('**Path traversal** matlab user ke diye naam se server ko galat folder tak le jaana. `DELETE /api/repos/%2E%2E` decode hoke `..` banta tha, aur `shutil.rmtree` data folder ke parent ko uda sakta tha. Ab `api/repo_paths.py` pehle format check karta hai (sirf `owner__repo`), phir path ko **resolve** karke dekhta hai ki wo storage root ka seedha child hai, aur symlink/junction ko mana karta hai. Delete ke liye `CODEAUTOPSY_ADMIN_TOKEN` bhi chahiye; token set nahi to delete band (fail closed).'),
+    h3('`VITE_` variable secret kyun nahi hote'),
+    p('Vite build ke time `VITE_` value ko JavaScript file mein copy kar deta hai. Pehle Help chat Groq key browser mein rakhta tha. Ab browser sirf `POST /api/help/ask` call karta hai aur key backend ke `.env` mein rehti hai. Jo key kabhi publish hue bundle mein gayi ho, use revoke karo.'),
+    h3('Citation browser tak kaise pahunchta hai'),
+    code('text', `Retriever -> chunks (id, file, start/end line)
+  -> context -> LLM answer
+  -> ResponseFormatter: sirf retrieved chunks ko cite karta hai
+  -> api/citations.py: asli file se snippet, stale ho to lines hata deta hai
+  -> QA response -> product/AskPage.tsx (pinned repo ho to GitHub link)`, 'Q&A citation flow'),
+    callout('warn', 'Abhi production-ready nahi', 'Delete traversal aur browser wali key fix ho chuki hain aur unke regression tests hain. Lekin baaki endpoints par login nahi hai, aur retrieval confidence bharosemand nahi (`docs/evaluation/RERANKER_INVESTIGATION.md`). Poori list `docs/SECURITY.md` mein hai.'),
+
     h2('Self-assessment', 'quiz'),
     quiz(
       { q: 'Pipeline ke 5 main stages likho, order mein.', a: 'Ingest → Parse → Chunk/Embed → (RAG Q&A / Agent) → Diagram + Story.' },

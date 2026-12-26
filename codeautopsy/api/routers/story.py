@@ -13,31 +13,31 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 import sys
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, status
 
-from api.middleware import JobAlreadyRunningError, PhaseNotCompleteError, RepoNotFoundError
+from api.middleware import CloudConsentRequired, JobAlreadyRunningError, PhaseNotCompleteError, RepoNotFoundError
+from api.repo_paths import repo_folder
 from api.models import JobResponse, StoryRequest
 from api.services import job_manager
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from blueprint import BLUEPRINT_PATH, BlueprintError   # noqa: E402
 from config import DATA_DIR                             # noqa: E402
+from rag.provider import consent_needed             # noqa: E402
 from story.pipeline import generate_story, load_envelope   # noqa: E402
 from story.schema import StoryEnvelope                  # noqa: E402
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-_REPO_KEY = re.compile(r"[A-Za-z0-9-]+__(?!\.+$)[A-Za-z0-9._-]+")
 
 
 def _folder(repo_key: str) -> Path:
-    folder = DATA_DIR / repo_key
-    if not _REPO_KEY.fullmatch(repo_key) or folder.resolve().parent != DATA_DIR.resolve() or not (folder / "manifest.json").exists():
+    folder = repo_folder(repo_key, DATA_DIR)
+    if not (folder / "manifest.json").exists():
         raise RepoNotFoundError(repo_key[:100])
     return folder
 
@@ -74,10 +74,12 @@ async def start_story(request: StoryRequest, background_tasks: BackgroundTasks):
     folder = _folder(request.repo_key)
     if not (folder / BLUEPRINT_PATH).exists():
         raise PhaseNotCompleteError("story", "parse")
-    existing = await job_manager.check_running_job("story", request.repo_key)
-    if existing:
-        raise JobAlreadyRunningError("story", request.repo_key, existing)
-    job_id = await job_manager.create_job("story", request.repo_key)
+    cloud = consent_needed(request.cloud_consent)
+    if cloud:
+        raise CloudConsentRequired(cloud)
+    job_id, is_new = await job_manager.claim_job("story", request.repo_key)
+    if not is_new:
+        raise JobAlreadyRunningError("story", request.repo_key, job_id)
     background_tasks.add_task(run_story_job, job_id, request.repo_key, request.force)
     return JobResponse(job_id=job_id, status="queued", repo_key=request.repo_key)
 

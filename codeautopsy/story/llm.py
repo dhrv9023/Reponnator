@@ -25,6 +25,8 @@ from typing import Any, Callable, Optional
 logger = logging.getLogger(__name__)
 
 CALL_TIMEOUT_S = 150.0
+# A local model on a small GPU writes a few tokens a second, so a whole story draft takes minutes.
+LOCAL_CALL_TIMEOUT_S = 600.0
 MAX_ATTEMPTS = 2
 
 
@@ -56,14 +58,15 @@ def parse_json_object(text: str) -> dict:
 class ModelCaller:
     """One model for one story run.  ``client`` is an LLMClient or anything with ``generate(system, user, max_tokens, temperature)``."""
 
-    def __init__(self, client: Any, timeout_s: float = CALL_TIMEOUT_S, max_attempts: int = MAX_ATTEMPTS):
+    def __init__(self, client: Any, timeout_s: Optional[float] = None, max_attempts: int = MAX_ATTEMPTS):
         self.client = client
-        self.timeout_s = timeout_s
         self.max_attempts = max_attempts
         self.calls: list[dict] = []
         info = getattr(client, "get_model_info", lambda: {})() or {}
         self.provider: Optional[str] = info.get("provider")
+        self.timeout_s = timeout_s or (LOCAL_CALL_TIMEOUT_S if self.provider == "ollama" else CALL_TIMEOUT_S)
         self.model: Optional[str] = info.get("model_name")
+        self.fixture: bool = bool(info.get("is_fixture"))
 
     def _once(self, system: str, user: str, max_tokens: int, temperature: float) -> tuple[str, dict]:
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="story-llm")

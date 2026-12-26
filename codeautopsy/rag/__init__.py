@@ -35,6 +35,8 @@ class ProcessedQuery:
     keywords: list[str]           # key technical terms for BM25
     is_multi_hop: bool            # needs info from multiple files to answer
     is_graph_query: bool          # about relationships (what calls, what imports)
+    standalone: str = ""          # a follow-up with its subject written out (rag/followup.py); empty when the question stands alone
+    clarify: str = ""             # what to ask the reader instead of searching, when the subject cannot be known
 
 
 @dataclass
@@ -45,9 +47,16 @@ class RetrievedChunk:
     metadata: dict                # full metadata from ChromaDB
     semantic_score: float         # cosine similarity 0-1
     keyword_score: float          # BM25 score normalized 0-1
-    combined_score: float         # weighted combination
+    combined_score: float         # ordering key, higher first. NOT a relevance or confidence value
     retrieval_source: str         # "semantic", "keyword", "graph_expansion", "hyde"
     rank: int                     # 1-indexed rank in final results
+    # Ranking diagnostics, filled by HybridRetriever (see rag/reranking.py)
+    fusion_score: float = 0.0     # RRF sum
+    fusion_rank: int = 0          # position before reranking
+    rerank_score: Optional[float] = None   # raw, uncalibrated model output
+    ranking_method: str = ""      # "cross_encoder" or "fusion:<why the fusion order was kept>"
+    selection_relevance: Optional[float] = None   # rerank_score scaled within its pool, for MMR only
+    source_ranks: dict = field(default_factory=dict)   # retrieval signal -> 1-based rank in its own list
 
 
 @dataclass
@@ -89,6 +98,7 @@ class RAGResponse:
     response_time_seconds: float
     session_id: str
     turn_number: int             # which turn in conversation
+    clarifies: bool = False      # the answer is a question back to the reader; nothing was searched
 
 
 @dataclass

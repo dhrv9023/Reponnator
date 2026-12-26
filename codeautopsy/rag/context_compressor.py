@@ -320,14 +320,15 @@ class ContextCompressor:
                 entities = re.findall(r'\b[A-Z][a-zA-Z0-9]+\b', t.question)
                 all_entities.extend(entities[:3])
                 topics.append(t.question[:60])
-            entity_str = ', '.join(dict.fromkeys(all_entities)[:8])
+            entity_str = ', '.join(list(dict.fromkeys(all_entities))[:8])
             parts.append(
                 f"[Earlier conversation covered: {entity_str or 'general questions'}]"
             )
 
         # Recent turns → verbatim
         for turn in recent_turns:
-            ans = turn.answer[:500] + ('...' if len(turn.answer) > 500 else '')
+            answer = turn.answer.split('\n---\n')[0].strip()        # without the generated list of sources
+            ans = answer[:500] + ('...' if len(answer) > 500 else '')
             parts.append(f"Q: {turn.question}\nA: {ans}")
 
         return '\n\n'.join(parts)

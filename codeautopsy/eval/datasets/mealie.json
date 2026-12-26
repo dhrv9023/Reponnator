@@ -1,0 +1,1356 @@
+{
+ "version": "mealie-3.33.0-v2",
+ "repository": {
+  "owner": "mealie-recipes",
+  "name": "mealie",
+  "url": "https://github.com/mealie-recipes/mealie",
+  "tag": "v3.33.0",
+  "commit": "43922816a2b8a06c232a7c290e3f9bf58caa831b",
+  "root": "."
+ },
+ "questions": [
+  {
+   "id": "m01",
+   "category": "exact_symbol",
+   "split": "dev",
+   "question": "Where is verify_password defined?",
+   "expected": "CredentialsProvider.verify_password, delegating to the configured hasher.",
+   "refs": [
+    {
+     "file": "mealie/core/security/providers/credentials_provider.py",
+     "symbol": "CredentialsProvider.verify_password",
+     "anchor": "def verify_password(plain_password",
+     "grade": 2,
+     "reason": "the definition",
+     "line": 67,
+     "line_sha": "2061516fe46049a5"
+    },
+    {
+     "file": "mealie/core/security/hasher.py",
+     "symbol": "BcryptHasher.verify",
+     "anchor": "return bcrypt.checkpw",
+     "grade": 1,
+     "reason": "what it delegates to in production",
+     "line": 35,
+     "line_sha": "63502f7c7f1060f9"
+    }
+   ]
+  },
+  {
+   "id": "m02",
+   "category": "exact_symbol",
+   "split": "heldout",
+   "question": "Show me has_recursive_recipe_link",
+   "expected": "RecipeService method that detects cycles through sub-recipe ingredients.",
+   "refs": [
+    {
+     "file": "mealie/services/recipe/recipe_service.py",
+     "symbol": "RecipeService.has_recursive_recipe_link",
+     "anchor": "def has_recursive_recipe_link",
+     "grade": 2,
+     "reason": "the definition",
+     "line": 599,
+     "line_sha": "56a034a13bcf33ff"
+    }
+   ]
+  },
+  {
+   "id": "m03",
+   "category": "exact_symbol",
+   "split": "dev",
+   "question": "What does is_blocked_ip do?",
+   "expected": "Rejects private, loopback, link-local, multicast, reserved, unspecified and CGNAT addresses.",
+   "refs": [
+    {
+     "file": "mealie/pkgs/safehttp/transport.py",
+     "symbol": "is_blocked_ip",
+     "anchor": "def is_blocked_ip",
+     "grade": 2,
+     "reason": "the definition",
+     "line": 43,
+     "line_sha": "42f0143fe287847a"
+    }
+   ]
+  },
+  {
+   "id": "m04",
+   "category": "exact_symbol",
+   "split": "heldout",
+   "question": "Explain ShoppingListService.can_merge",
+   "expected": "Two items cannot merge if either is checked or their food_id differs. If their units differ, both units need a standard_unit and the two must be convertible. Items that pass and have a food then merge; items without a food merge only if their notes are equal.",
+   "refs": [
+    {
+     "file": "mealie/services/household_services/shopping_lists.py",
+     "symbol": "ShoppingListService.can_merge",
+     "anchor": "def can_merge",
+     "grade": 2,
+     "reason": "the definition",
+     "line": 56,
+     "line_sha": "6a23a54bfe4b4042"
+    }
+   ]
+  },
+  {
+   "id": "m05",
+   "category": "exact_symbol",
+   "split": "dev",
+   "question": "What is AsyncSafeTransport?",
+   "expected": "Curl transport that validates the target and pins the IP to block SSRF.",
+   "refs": [
+    {
+     "file": "mealie/pkgs/safehttp/transport.py",
+     "symbol": "AsyncSafeTransport",
+     "anchor": "class AsyncSafeTransport",
+     "grade": 2,
+     "reason": "the class",
+     "line": 205,
+     "line_sha": "4f7391df0f4f4861"
+    },
+    {
+     "file": "mealie/pkgs/safehttp/transport.py",
+     "symbol": "_SafeTransportMixin._validate",
+     "anchor": "def _validate(self, request",
+     "grade": 1,
+     "reason": "validation it inherits",
+     "line": 189,
+     "line_sha": "8ab58d2440f8449c"
+    }
+   ]
+  },
+  {
+   "id": "m06",
+   "category": "exact_symbol",
+   "split": "heldout",
+   "question": "Where is create_from_html?",
+   "expected": "Entry point in services/scraper/scraper.py that turns a URL or HTML into a recipe draft.",
+   "refs": [
+    {
+     "file": "mealie/services/scraper/scraper.py",
+     "symbol": "create_from_html",
+     "anchor": "Main entry point for generating a recipe from a URL",
+     "grade": 2,
+     "reason": "the definition",
+     "line": 36,
+     "line_sha": "8134f516405028b5"
+    }
+   ]
+  },
+  {
+   "id": "m07",
+   "category": "partial_identifier",
+   "split": "dev",
+   "question": "apprise publisher",
+   "expected": "ApprisePublisher sends notifications to Apprise URLs.",
+   "refs": [
+    {
+     "file": "mealie/services/event_bus_service/publisher.py",
+     "symbol": "ApprisePublisher.publish",
+     "anchor": "Publishses a list of notification URLs",
+     "grade": 2,
+     "reason": "the send method",
+     "line": 24,
+     "line_sha": "adbe0525dde53797"
+    },
+    {
+     "file": "mealie/services/event_bus_service/publisher.py",
+     "symbol": "ApprisePublisher.__init__",
+     "anchor": "asset = apprise.AppriseAsset",
+     "grade": 1,
+     "reason": "its setup",
+     "line": 16,
+     "line_sha": "904821d25475cdd3"
+    }
+   ]
+  },
+  {
+   "id": "m08",
+   "category": "partial_identifier",
+   "split": "heldout",
+   "question": "bulk scraper service",
+   "expected": "RecipeBulkScraperService imports many URLs with bounded concurrency.",
+   "refs": [
+    {
+     "file": "mealie/services/scraper/recipe_bulk_scraper.py",
+     "symbol": "RecipeBulkScraperService.scrape",
+     "anchor": "sem = asyncio.Semaphore(3)",
+     "grade": 2,
+     "reason": "the bulk import",
+     "line": 83,
+     "line_sha": "bc281c2eafa7e92e"
+    },
+    {
+     "file": "mealie/services/scraper/recipe_bulk_scraper.py",
+     "symbol": "RecipeBulkScraperService",
+     "anchor": "class RecipeBulkScraperService",
+     "grade": 1,
+     "reason": "the class",
+     "line": 23,
+     "line_sha": "8150fe4cb87ac128"
+    }
+   ]
+  },
+  {
+   "id": "m09",
+   "category": "partial_identifier",
+   "split": "dev",
+   "question": "postgres provider url",
+   "expected": "PostgresProvider.db_url builds the psycopg2 connection URL.",
+   "refs": [
+    {
+     "file": "mealie/core/settings/db_providers.py",
+     "symbol": "PostgresProvider.db_url",
+     "anchor": "if self.POSTGRES_URL_OVERRIDE:",
+     "grade": 2,
+     "reason": "builds the URL",
+     "line": 62,
+     "line_sha": "534550f094202c88"
+    },
+    {
+     "file": "mealie/core/settings/db_providers.py",
+     "symbol": "PostgresProvider._parse_override_url",
+     "anchor": "def _parse_override_url",
+     "grade": 1,
+     "reason": "override handling",
+     "line": 46,
+     "line_sha": "5cd6b45031682624"
+    }
+   ]
+  },
+  {
+   "id": "m10",
+   "category": "partial_identifier",
+   "split": "heldout",
+   "question": "reset locked users task",
+   "expected": "locked_user_reset, registered as an hourly job by start_scheduler, calls UserService.reset_locked_users, which unlocks users whose lockout has expired.",
+   "refs": [
+    {
+     "file": "mealie/services/scheduler/tasks/reset_locked_users.py",
+     "symbol": "locked_user_reset",
+     "anchor": "def locked_user_reset",
+     "grade": 2,
+     "reason": "the task",
+     "line": 7,
+     "line_sha": "3d6e1d4acf72830f"
+    },
+    {
+     "file": "mealie/services/user_services/user_service.py",
+     "symbol": "UserService.reset_locked_users",
+     "anchor": "def reset_locked_users",
+     "grade": 2,
+     "reason": "the logic",
+     "line": 16,
+     "line_sha": "1b5a8ca525c6dcdb"
+    },
+    {
+     "file": "mealie/app.py",
+     "symbol": "start_scheduler",
+     "anchor": "SchedulerRegistry.register_hourly(",
+     "grade": 1,
+     "reason": "registers locked_user_reset as hourly",
+     "line": 148,
+     "line_sha": "c3a72447ecb1aded"
+    }
+   ]
+  },
+  {
+   "id": "m11",
+   "category": "partial_identifier",
+   "split": "dev",
+   "question": "session cookie attrs",
+   "expected": "session_cookie_attrs decides Secure/SameSite attributes; set_session_cookie uses it.",
+   "refs": [
+    {
+     "file": "mealie/routes/auth/auth.py",
+     "symbol": "session_cookie_attrs",
+     "anchor": "def session_cookie_attrs",
+     "grade": 2,
+     "reason": "the definition",
+     "line": 140,
+     "line_sha": "1d6a24f1d64436b8"
+    },
+    {
+     "file": "mealie/routes/auth/auth.py",
+     "symbol": "set_session_cookie",
+     "anchor": "def set_session_cookie",
+     "grade": 1,
+     "reason": "its main user",
+     "line": 158,
+     "line_sha": "e422bb4b81226d9e"
+    }
+   ]
+  },
+  {
+   "id": "m12",
+   "category": "partial_identifier",
+   "split": "heldout",
+   "question": "smtp validation settings",
+   "expected": "AppSettings.validate_smtp checks the SMTP fields and reports whether email is enabled.",
+   "refs": [
+    {
+     "file": "mealie/core/settings/settings.py",
+     "symbol": "AppSettings.validate_smtp",
+     "anchor": "def validate_smtp(",
+     "grade": 2,
+     "reason": "the validator",
+     "line": 362,
+     "line_sha": "024c3bfd4b889b39"
+    },
+    {
+     "file": "mealie/core/settings/settings.py",
+     "symbol": "AppSettings.SMTP_FEATURE",
+     "anchor": "return AppSettings.validate_smtp(",
+     "grade": 1,
+     "reason": "the caller",
+     "line": 351,
+     "line_sha": "aa1338aa0ec8b6e0"
+    }
+   ]
+  },
+  {
+   "id": "m13",
+   "category": "function_behavior",
+   "split": "dev",
+   "question": "What happens when someone enters a wrong password too many times?",
+   "expected": "Each wrong password increments the user's attempt counter. The failure that reaches SECURITY_MAX_LOGIN_ATTEMPTS locks the user and still returns None like any other failure; UserLockedOut is raised on a later attempt, before the password is checked.",
+   "refs": [
+    {
+     "file": "mealie/core/security/providers/credentials_provider.py",
+     "symbol": "CredentialsProvider.authenticate",
+     "anchor": "user.login_attemps += 1",
+     "grade": 2,
+     "reason": "counts and locks",
+     "line": 45,
+     "line_sha": "360b7268d96078db"
+    },
+    {
+     "file": "mealie/services/user_services/user_service.py",
+     "symbol": "UserService.lock_user",
+     "anchor": "def lock_user",
+     "grade": 1,
+     "reason": "what locking does",
+     "line": 32,
+     "line_sha": "bf92931ee8d42d77"
+    }
+   ]
+  },
+  {
+   "id": "m14",
+   "category": "function_behavior",
+   "split": "heldout",
+   "question": "How does login avoid revealing whether a username exists through response timing?",
+   "expected": "A fake bcrypt verification runs when the user is missing or uses another auth method.",
+   "refs": [
+    {
+     "file": "mealie/core/security/providers/credentials_provider.py",
+     "symbol": "CredentialsProvider.verify_fake_password",
+     "anchor": "To prevent user enumeration",
+     "grade": 2,
+     "reason": "the mechanism",
+     "line": 59,
+     "line_sha": "144da06bd1283bfb"
+    },
+    {
+     "file": "mealie/core/security/providers/credentials_provider.py",
+     "symbol": "CredentialsProvider.authenticate",
+     "anchor": "self.verify_fake_password()",
+     "grade": 1,
+     "reason": "where it is used",
+     "line": 31,
+     "line_sha": "b844d78fbed588e4"
+    }
+   ]
+  },
+  {
+   "id": "m15",
+   "category": "function_behavior",
+   "split": "dev",
+   "question": "When do the daily background jobs first run after startup?",
+   "expected": "schedule_daily sleeps until DAILY_SCHEDULE_TIME_UTC, then run_daily repeats.",
+   "refs": [
+    {
+     "file": "mealie/services/scheduler/scheduler_service.py",
+     "symbol": "schedule_daily",
+     "anchor": "daily_schedule_time = get_app_settings().DAILY_SCHEDULE_TIME_UTC",
+     "grade": 2,
+     "reason": "computes the wait",
+     "line": 32,
+     "line_sha": "efa50f5d92d8e070"
+    },
+    {
+     "file": "mealie/services/scheduler/scheduler_service.py",
+     "symbol": "SchedulerService.start",
+     "anchor": "asyncio.create_task(schedule_daily())",
+     "grade": 1,
+     "reason": "starts it",
+     "line": 27,
+     "line_sha": "1f127388bdcf066a"
+    }
+   ]
+  },
+  {
+   "id": "m16",
+   "category": "function_behavior",
+   "split": "heldout",
+   "question": "How are uploads that are too large rejected?",
+   "expected": "BodySizeLimitMiddleware checks Content-Length and also counts streamed bytes, answering 413.",
+   "refs": [
+    {
+     "file": "mealie/middleware/body_size_limit.py",
+     "symbol": "BodySizeLimitMiddleware.__call__",
+     "anchor": "received += len(message.get",
+     "grade": 2,
+     "reason": "the check",
+     "line": 43,
+     "line_sha": "0d3ffa8e60f9bda0"
+    },
+    {
+     "file": "mealie/middleware/body_size_limit.py",
+     "symbol": "BodySizeLimitMiddleware._reject",
+     "anchor": "response = JSONResponse({\"detail\": \"Request body is too large\"}",
+     "grade": 1,
+     "reason": "the 413 response",
+     "line": 64,
+     "line_sha": "4ef4ee7f4ae53671"
+    }
+   ]
+  },
+  {
+   "id": "m17",
+   "category": "function_behavior",
+   "split": "dev",
+   "question": "How are two shopping list entries combined into one?",
+   "expected": "merge_items converts units, sums quantities, joins notes and merges recipe references.",
+   "refs": [
+    {
+     "file": "mealie/services/household_services/shopping_lists.py",
+     "symbol": "ShoppingListService.merge_items",
+     "anchor": "Takes an item and merges it into an already-existing item",
+     "grade": 2,
+     "reason": "the merge",
+     "line": 109,
+     "line_sha": "3759eab6664e5201"
+    },
+    {
+     "file": "mealie/services/household_services/shopping_lists.py",
+     "symbol": "ShoppingListService.can_merge",
+     "anchor": "def can_merge",
+     "grade": 1,
+     "reason": "the precondition",
+     "line": 56,
+     "line_sha": "6a23a54bfe4b4042"
+    }
+   ]
+  },
+  {
+   "id": "m18",
+   "category": "function_behavior",
+   "split": "heldout",
+   "question": "What happens to a password reset link after its lifetime is over?",
+   "expected": "_get_valid_token rejects a token older than PASSWORD_RESET_TOKEN_TIME hours, and purge_password_reset_tokens, a daily scheduled job, deletes expired rows.",
+   "refs": [
+    {
+     "file": "mealie/services/user_services/password_reset_service.py",
+     "symbol": "PasswordResetService._get_valid_token",
+     "anchor": "lifetime = timedelta(hours=self.settings.PASSWORD_RESET_TOKEN_TIME)",
+     "grade": 2,
+     "reason": "rejects expired tokens",
+     "line": 51,
+     "line_sha": "f59a7f5e1ee64948"
+    },
+    {
+     "file": "mealie/services/scheduler/tasks/purge_password_reset.py",
+     "symbol": "purge_password_reset_tokens",
+     "anchor": "Purges tokens older than",
+     "grade": 1,
+     "reason": "deletes them",
+     "line": 14,
+     "line_sha": "c92f48854f6680e2"
+    },
+    {
+     "file": "mealie/app.py",
+     "symbol": "start_scheduler",
+     "anchor": "tasks.purge_password_reset_tokens,",
+     "grade": 1,
+     "reason": "registers the purge as a daily job",
+     "line": 138,
+     "line_sha": "407bcaa2e085671d"
+    }
+   ]
+  },
+  {
+   "id": "m19",
+   "category": "cross_file",
+   "split": "dev",
+   "question": "Trace a username and password login from the HTTP endpoint to the issued token",
+   "expected": "get_token -> get_auth_provider -> CredentialsProvider.authenticate -> get_access_token.",
+   "refs": [
+    {
+     "file": "mealie/routes/auth/auth.py",
+     "symbol": "get_token",
+     "anchor": "auth_provider = get_auth_provider(session, data)",
+     "grade": 2,
+     "reason": "the endpoint",
+     "line": 262,
+     "line_sha": "2722b23dccf87e20"
+    },
+    {
+     "file": "mealie/core/security/security.py",
+     "symbol": "get_auth_provider",
+     "anchor": "def get_auth_provider",
+     "grade": 1,
+     "reason": "chooses the provider",
+     "line": 29,
+     "line_sha": "0e8d5b79bcfebc81"
+    },
+    {
+     "file": "mealie/core/security/providers/credentials_provider.py",
+     "symbol": "CredentialsProvider.authenticate",
+     "anchor": "Attempt to authenticate a user given a username and password",
+     "grade": 2,
+     "reason": "checks the password",
+     "line": 25,
+     "line_sha": "0a35126e91052a17"
+    },
+    {
+     "file": "mealie/core/security/providers/auth_provider.py",
+     "symbol": "AuthProvider.get_access_token",
+     "anchor": "def get_access_token",
+     "grade": 1,
+     "reason": "mints the token",
+     "line": 24,
+     "line_sha": "aa01f95c0b1476c6"
+    }
+   ]
+  },
+  {
+   "id": "m20",
+   "category": "cross_file",
+   "split": "heldout",
+   "question": "Which maintenance jobs are registered at startup and what runs them?",
+   "expected": "start_scheduler registers six daily jobs (expired share tokens, group registration tokens, password reset tokens, group data exports, mealplan timeline events, old checked shopping list items), one 'minutely' job (post_group_webhooks) and one hourly job (locked_user_reset). SchedulerService.start runs run_minutely (every 5 minutes) and run_hourly, and starts schedule_daily, which calls run_daily at the configured time.",
+   "refs": [
+    {
+     "file": "mealie/app.py",
+     "symbol": "start_scheduler",
+     "anchor": "SchedulerRegistry.register_daily(",
+     "grade": 2,
+     "reason": "the daily, minutely and hourly registrations (the whole function)",
+     "line": 135,
+     "line_sha": "c641d3b3fe957264"
+    },
+    {
+     "file": "mealie/services/scheduler/scheduler_service.py",
+     "symbol": "SchedulerService.start",
+     "anchor": "async def start():",
+     "grade": 1,
+     "reason": "starts the loops",
+     "line": 22,
+     "line_sha": "4be625920b2592da"
+    },
+    {
+     "file": "mealie/services/scheduler/scheduler_service.py",
+     "symbol": "run_daily",
+     "anchor": "for func in SchedulerRegistry._daily:",
+     "grade": 1,
+     "reason": "runs callbacks",
+     "line": 66,
+     "line_sha": "9d40fca9848e7dd7"
+    },
+    {
+     "file": "mealie/services/scheduler/scheduler_service.py",
+     "symbol": "run_hourly",
+     "anchor": "for func in SchedulerRegistry._hourly:",
+     "grade": 1,
+     "reason": "runs the hourly jobs",
+     "line": 73,
+     "line_sha": "7d139a9f9baff0fc"
+    },
+    {
+     "file": "mealie/services/scheduler/scheduler_service.py",
+     "symbol": "run_minutely",
+     "anchor": "for func in SchedulerRegistry._minutely:",
+     "grade": 1,
+     "reason": "runs the 5-minute jobs",
+     "line": 80,
+     "line_sha": "a76de08015afb073"
+    }
+   ]
+  },
+  {
+   "id": "m21",
+   "category": "cross_file",
+   "split": "dev",
+   "question": "How does a mealplan webhook get from the scheduler to the outgoing HTTP request?",
+   "expected": "post_group_webhooks calls EventBusService.dispatch for each household; _publish_event asks each listener for subscribers; WebhookEventListener.publish_to_subscribers builds the mealplan body and passes the URLs to WebhookPublisher.publish, which POSTs with safehttp.",
+   "refs": [
+    {
+     "file": "mealie/services/scheduler/tasks/post_webhooks.py",
+     "symbol": "post_group_webhooks",
+     "anchor": "event_bus.dispatch(",
+     "grade": 2,
+     "reason": "the scheduled task dispatching the event",
+     "line": 73,
+     "line_sha": "6b5cf5c69dd4d469"
+    },
+    {
+     "file": "mealie/services/event_bus_service/event_bus_service.py",
+     "symbol": "EventBusService._publish_event",
+     "anchor": "Publishes the event to all listeners",
+     "grade": 1,
+     "reason": "fan-out",
+     "line": 64,
+     "line_sha": "4258faf1aed1edef"
+    },
+    {
+     "file": "mealie/services/event_bus_service/publisher.py",
+     "symbol": "WebhookPublisher.publish",
+     "anchor": "r = safehttp.post(",
+     "grade": 2,
+     "reason": "the request",
+     "line": 62,
+     "line_sha": "cee057b45de11747"
+    },
+    {
+     "file": "mealie/services/event_bus_service/event_bus_listeners.py",
+     "symbol": "WebhookEventListener.publish_to_subscribers",
+     "anchor": "self.publisher.publish(event, [webhook.url for webhook in subscribers])",
+     "grade": 2,
+     "reason": "links the listener to the publisher",
+     "line": 170,
+     "line_sha": "9bb56d58c16e5cf9"
+    }
+   ]
+  },
+  {
+   "id": "m22",
+   "category": "cross_file",
+   "split": "heldout",
+   "question": "How is a password reset email produced and delivered?",
+   "expected": "PasswordResetService.send_reset_email builds the link; EmailService renders; DefaultEmailSender sends over SMTP.",
+   "refs": [
+    {
+     "file": "mealie/services/user_services/password_reset_service.py",
+     "symbol": "PasswordResetService.send_reset_email",
+     "anchor": "Never raises: callers run this in the background",
+     "grade": 2,
+     "reason": "builds the link",
+     "line": 58,
+     "line_sha": "694268f38318793d"
+    },
+    {
+     "file": "mealie/services/email/email_service.py",
+     "symbol": "EmailService.send_forgot_password",
+     "anchor": "def send_forgot_password",
+     "grade": 2,
+     "reason": "composes the message",
+     "line": 47,
+     "line_sha": "eed9d98c9eb08727"
+    },
+    {
+     "file": "mealie/services/email/email_senders.py",
+     "symbol": "DefaultEmailSender.send",
+     "anchor": "message = Message(",
+     "grade": 1,
+     "reason": "sends it",
+     "line": 137,
+     "line_sha": "823d5b407599ef35"
+    }
+   ]
+  },
+  {
+   "id": "m23",
+   "category": "api_routing",
+   "split": "dev",
+   "question": "Which endpoint imports many recipe URLs at once?",
+   "expected": "POST /create/url/bulk, returning 202 and a report id.",
+   "refs": [
+    {
+     "file": "mealie/routes/recipe/recipe_crud_routes.py",
+     "symbol": "RecipeController.parse_recipe_url_bulk",
+     "anchor": "def parse_recipe_url_bulk(",
+     "grade": 2,
+     "reason": "the route",
+     "line": 525,
+     "line_sha": "258dcaa70e95162e"
+    },
+    {
+     "file": "mealie/services/scraper/recipe_bulk_scraper.py",
+     "symbol": "RecipeBulkScraperService.scrape",
+     "anchor": "sem = asyncio.Semaphore(3)",
+     "grade": 1,
+     "reason": "the background work",
+     "line": 83,
+     "line_sha": "bc281c2eafa7e92e"
+    }
+   ]
+  },
+  {
+   "id": "m24",
+   "category": "api_routing",
+   "split": "heldout",
+   "question": "Which route lets a client exchange a still valid session token for a new one?",
+   "expected": "The refresh route in routes/auth/auth.py; long-lived API tokens are refused.",
+   "refs": [
+    {
+     "file": "mealie/routes/auth/auth.py",
+     "symbol": "refresh_token",
+     "anchor": "Exchange a valid session token for a fresh one",
+     "grade": 2,
+     "reason": "the route",
+     "line": 456,
+     "line_sha": "4d06466cbf9ab009"
+    }
+   ]
+  },
+  {
+   "id": "m25",
+   "category": "api_routing",
+   "split": "dev",
+   "question": "What happens when the client logs out?",
+   "expected": "Session and OIDC cookies are cleared and the identity provider end-session URL is returned.",
+   "refs": [
+    {
+     "file": "mealie/routes/auth/auth.py",
+     "symbol": "logout",
+     "anchor": "end_session_url = await oidc_end_session_url(request)",
+     "grade": 2,
+     "reason": "the route",
+     "line": 488,
+     "line_sha": "3e28ca69d11ef50b"
+    },
+    {
+     "file": "mealie/routes/auth/auth.py",
+     "symbol": "oidc_end_session_url",
+     "anchor": "async def oidc_end_session_url",
+     "grade": 1,
+     "reason": "the IdP URL",
+     "line": 198,
+     "line_sha": "d6998b72f2d1dd36"
+    }
+   ]
+  },
+  {
+   "id": "m26",
+   "category": "api_routing",
+   "split": "heldout",
+   "question": "Where are all the API route groups assembled into the application?",
+   "expected": "routes/__init__.py includes each router; app.api_routers mounts them.",
+   "refs": [
+    {
+     "file": "mealie/routes/__init__.py",
+     "symbol": null,
+     "anchor": "router.include_router(auth.router)",
+     "grade": 2,
+     "reason": "includes the groups",
+     "line": 23,
+     "line_sha": "513b22d0cc465edd"
+    },
+    {
+     "file": "mealie/app.py",
+     "symbol": "api_routers",
+     "anchor": "def api_routers",
+     "grade": 2,
+     "reason": "mounts them",
+     "line": 157,
+     "line_sha": "e58cab819badfcbd"
+    }
+   ]
+  },
+  {
+   "id": "m27",
+   "category": "database",
+   "split": "dev",
+   "question": "How is paging applied to list queries?",
+   "expected": "add_pagination_to_query applies the filter, counts distinct keys, orders, limits and offsets.",
+   "refs": [
+    {
+     "file": "mealie/repos/repository_generic.py",
+     "symbol": "RepositoryGeneric.add_pagination_to_query",
+     "anchor": "Adds pagination data to an existing query",
+     "grade": 2,
+     "reason": "the implementation",
+     "line": 380,
+     "line_sha": "bc0d31275c52d4a4"
+    },
+    {
+     "file": "mealie/repos/repository_generic.py",
+     "symbol": "RepositoryGeneric.page_all",
+     "anchor": "def page_all(",
+     "grade": 1,
+     "reason": "the caller",
+     "line": 328,
+     "line_sha": "1be7248af97c02c9"
+    }
+   ]
+  },
+  {
+   "id": "m28",
+   "category": "database",
+   "split": "heldout",
+   "question": "How is the SQLAlchemy engine and session factory created?",
+   "expected": "sql_global_init builds the engine; session_context yields managed sessions.",
+   "refs": [
+    {
+     "file": "mealie/db/db_setup.py",
+     "symbol": "sql_global_init",
+     "anchor": "def sql_global_init",
+     "grade": 2,
+     "reason": "creates them",
+     "line": 48,
+     "line_sha": "fd10b4b09c21d950"
+    },
+    {
+     "file": "mealie/db/db_setup.py",
+     "symbol": "session_context",
+     "anchor": "provides a managed session",
+     "grade": 1,
+     "reason": "uses them",
+     "line": 66,
+     "line_sha": "8559c15839c3af52"
+    }
+   ]
+  },
+  {
+   "id": "m29",
+   "category": "database",
+   "split": "dev",
+   "question": "How can SQLite be switched to write-ahead logging?",
+   "expected": "SQLITE_MIGRATE_JOURNAL_WAL makes a connect listener set PRAGMA journal_mode=WAL.",
+   "refs": [
+    {
+     "file": "mealie/db/db_setup.py",
+     "symbol": "set_sqlite_pragma_journal_wal",
+     "anchor": "PRAGMA journal_mode=WAL",
+     "grade": 2,
+     "reason": "sets it",
+     "line": 29,
+     "line_sha": "969a5d4845993431"
+    },
+    {
+     "file": "mealie/core/settings/settings.py",
+     "symbol": "AppSettings.SQLITE_MIGRATE_JOURNAL_WAL",
+     "anchor": "SQLITE_MIGRATE_JOURNAL_WAL: bool",
+     "grade": 1,
+     "reason": "the setting",
+     "line": 310,
+     "line_sha": "de8549405e438af3",
+     "not_indexed": true
+    }
+   ]
+  },
+  {
+   "id": "m30",
+   "category": "database",
+   "split": "heldout",
+   "question": "How does a repository make sure queries only see the current household's rows?",
+   "expected": "Household/group repositories require ids; _filter_builder adds them to queries.",
+   "refs": [
+    {
+     "file": "mealie/repos/repository_generic.py",
+     "symbol": "RepositoryGeneric._filter_builder",
+     "anchor": "def _filter_builder",
+     "grade": 2,
+     "reason": "adds the filter",
+     "line": 88,
+     "line_sha": "608c2b8a8fb5dbc1"
+    },
+    {
+     "file": "mealie/repos/repository_generic.py",
+     "symbol": "HouseholdRepositoryGeneric.__init__",
+     "anchor": "household_id must be set",
+     "grade": 2,
+     "reason": "requires the scope",
+     "line": 576,
+     "line_sha": "56b9bcd8a7c9173f"
+    }
+   ]
+  },
+  {
+   "id": "m31",
+   "category": "external_integration",
+   "split": "dev",
+   "question": "How are user supplied URLs stopped from reaching internal network addresses?",
+   "expected": "The safe transport resolves, validates and pins addresses.",
+   "refs": [
+    {
+     "file": "mealie/pkgs/safehttp/transport.py",
+     "symbol": "_check_target",
+     "anchor": "def _check_target",
+     "grade": 2,
+     "reason": "the validation",
+     "line": 77,
+     "line_sha": "02d681c5f8488a4f"
+    },
+    {
+     "file": "mealie/pkgs/safehttp/transport.py",
+     "symbol": "is_blocked_ip",
+     "anchor": "def is_blocked_ip",
+     "grade": 2,
+     "reason": "which addresses",
+     "line": 43,
+     "line_sha": "42f0143fe287847a"
+    },
+    {
+     "file": "mealie/pkgs/safehttp/transport.py",
+     "symbol": "_SafeTransportMixin",
+     "anchor": "Shared SSRF protection",
+     "grade": 1,
+     "reason": "where applied",
+     "line": 157,
+     "line_sha": "5aa7ac065f630f27"
+    }
+   ]
+  },
+  {
+   "id": "m32",
+   "category": "external_integration",
+   "split": "heldout",
+   "question": "What does the scraper do when a site blocks it as a bot?",
+   "expected": "Rotates browser TLS impersonations, optionally a proxy, then FlareSolverr.",
+   "refs": [
+    {
+     "file": "mealie/pkgs/safehttp/fetch.py",
+     "symbol": "resilient_fetch",
+     "anchor": "Fetches a URL while cycling through browser TLS impersonations",
+     "grade": 2,
+     "reason": "the strategy",
+     "line": 299,
+     "line_sha": "7e70c496809378f3"
+    },
+    {
+     "file": "mealie/pkgs/safehttp/fetch.py",
+     "symbol": "fetch_via_flaresolverr",
+     "anchor": "async def fetch_via_flaresolverr",
+     "grade": 1,
+     "reason": "last resort",
+     "line": 274,
+     "line_sha": "105a30a3ae2fef7a"
+    }
+   ]
+  },
+  {
+   "id": "m33",
+   "category": "external_integration",
+   "split": "dev",
+   "question": "How is the AI provider chosen when a request includes an image or audio?",
+   "expected": "_get_provider picks image, audio or default provider.",
+   "refs": [
+    {
+     "file": "mealie/services/openai/openai.py",
+     "symbol": "OpenAIService._get_provider",
+     "anchor": "Select the appropriate provider based on attachment types",
+     "grade": 2,
+     "reason": "the choice",
+     "line": 291,
+     "line_sha": "1c34cfad87e86f59"
+    }
+   ]
+  },
+  {
+   "id": "m34",
+   "category": "external_integration",
+   "split": "heldout",
+   "question": "How is a response from the language model API requested and parsed?",
+   "expected": "_get_raw_response calls chat completions, checks finish reasons and parses the schema.",
+   "refs": [
+    {
+     "file": "mealie/services/openai/openai.py",
+     "symbol": "OpenAIService._get_raw_response",
+     "anchor": "async with client.chat.completions.with_streaming_response.parse(",
+     "grade": 2,
+     "reason": "the call",
+     "line": 500,
+     "line_sha": "7a137f52bad54f56"
+    },
+    {
+     "file": "mealie/services/openai/openai.py",
+     "symbol": "OpenAIService.get_response",
+     "anchor": "Send data to OpenAI and return the response",
+     "grade": 1,
+     "reason": "the public wrapper",
+     "line": 534,
+     "line_sha": "5fb035e51055d879"
+    }
+   ]
+  },
+  {
+   "id": "m35",
+   "category": "configuration",
+   "split": "dev",
+   "question": "How long does a login token stay valid and can it be changed?",
+   "expected": "TOKEN_TIME, 48 hours by default, minimum 1, capped at 400 days.",
+   "refs": [
+    {
+     "file": "mealie/core/settings/settings.py",
+     "symbol": "AppSettings.validate_token_time",
+     "anchor": "TOKEN_TIME must be at least 1 hour",
+     "grade": 2,
+     "reason": "the bounds",
+     "line": 171,
+     "line_sha": "2d9c6b853f959565"
+    },
+    {
+     "file": "mealie/core/security/providers/auth_provider.py",
+     "symbol": "AuthProvider.get_access_token",
+     "anchor": "Every session lasts `TOKEN_TIME`",
+     "grade": 1,
+     "reason": "how it applies",
+     "line": 27,
+     "line_sha": "788ba4070a1109bf"
+    }
+   ]
+  },
+  {
+   "id": "m36",
+   "category": "configuration",
+   "split": "heldout",
+   "question": "What decides whether SQLite or Postgres is used?",
+   "expected": "The DB_ENGINE setting (default sqlite). app_settings_constructor passes it to db_provider_factory, which builds the SQLite or Postgres provider and rejects any other value.",
+   "refs": [
+    {
+     "file": "mealie/core/settings/db_providers.py",
+     "symbol": "db_provider_factory",
+     "anchor": "def db_provider_factory",
+     "grade": 2,
+     "reason": "the decision",
+     "line": 83,
+     "line_sha": "96f1031b93f022c1"
+    },
+    {
+     "file": "mealie/core/settings/settings.py",
+     "symbol": "AppSettings.DB_ENGINE",
+     "anchor": "DB_ENGINE: str",
+     "grade": 1,
+     "reason": "the setting",
+     "line": 307,
+     "line_sha": "6ec5bbda07dfba3f",
+     "not_indexed": true
+    },
+    {
+     "file": "mealie/core/settings/settings.py",
+     "symbol": "app_settings_constructor",
+     "anchor": "app_settings.DB_ENGINE or",
+     "grade": 1,
+     "reason": "passes the setting to the factory",
+     "line": 619,
+     "line_sha": "7761a9afdbdf32b5"
+    }
+   ]
+  },
+  {
+   "id": "m37",
+   "category": "configuration",
+   "split": "dev",
+   "question": "How is LDAP authentication switched on?",
+   "expected": "LDAP_ENABLED is derived from complete LDAP settings; get_auth_provider then uses LDAPProvider.",
+   "refs": [
+    {
+     "file": "mealie/core/security/security.py",
+     "symbol": "get_auth_provider",
+     "anchor": "if settings.LDAP_ENABLED:",
+     "grade": 2,
+     "reason": "uses the flag",
+     "line": 33,
+     "line_sha": "fffd1780c02512a0"
+    },
+    {
+     "file": "mealie/core/settings/settings.py",
+     "symbol": "AppSettings.LDAP_ENABLED",
+     "anchor": "Validates LDAP settings are all set",
+     "grade": 2,
+     "reason": "derives it",
+     "line": 429,
+     "line_sha": "79b05017276fbd44"
+    }
+   ]
+  },
+  {
+   "id": "m38",
+   "category": "configuration",
+   "split": "heldout",
+   "question": "Are the application secrets written to the startup log?",
+   "expected": "Not all are protected. The startup dump excludes SECRET, SESSION_SECRET, DB_URL and DB_PROVIDER, and MaskedNoneString fields (SMTP user and password, LDAP query password, OIDC client secret) print as *****. REVERSE_PROXY_AUTH_SECRET and SCRAPER_PROXY_URL are plain settings, so when configured they appear in the log in plaintext; a proxy URL can carry a password.",
+   "refs": [
+    {
+     "file": "mealie/app.py",
+     "symbol": "lifespan_fn",
+     "anchor": "\"SESSION_SECRET\",",
+     "grade": 2,
+     "reason": "the exclusion list",
+     "line": 80,
+     "line_sha": "399fd1036a20528d"
+    },
+    {
+     "file": "mealie/core/settings/settings.py",
+     "symbol": "AppSettings.REVERSE_PROXY_AUTH_SECRET",
+     "anchor": "REVERSE_PROXY_AUTH_SECRET: str | None = None",
+     "grade": 2,
+     "reason": "a secret that is neither excluded nor masked",
+     "line": 504,
+     "line_sha": "51d82ff3c4681831",
+     "not_indexed": true
+    },
+    {
+     "file": "mealie/core/settings/settings.py",
+     "symbol": "AppSettings.SCRAPER_PROXY_URL",
+     "anchor": "SCRAPER_PROXY_URL: str | None = None",
+     "grade": 2,
+     "reason": "may embed credentials; neither excluded nor masked",
+     "line": 536,
+     "line_sha": "f3cd9cfdb4659cb1",
+     "not_indexed": true
+    },
+    {
+     "file": "mealie/core/settings/settings.py",
+     "symbol": "MaskedNoneString",
+     "anchor": "PlainSerializer(lambda x: None if x is None else",
+     "grade": 1,
+     "reason": "how masked fields are serialised",
+     "line": 65,
+     "line_sha": "57f41d979eaf6dfc",
+     "not_indexed": true
+    },
+    {
+     "file": "mealie/core/settings/settings.py",
+     "symbol": "AppSettings.SMTP_PASSWORD",
+     "anchor": "SMTP_PASSWORD: MaskedNoneString = None",
+     "grade": 1,
+     "reason": "an example of a masked field",
+     "line": 342,
+     "line_sha": "09668b32deb0ea21",
+     "not_indexed": true
+    }
+   ]
+  },
+  {
+   "id": "m39",
+   "category": "error_handling",
+   "split": "dev",
+   "question": "What happens if one scraping strategy throws an exception?",
+   "expected": "The loop logs the exception, treats the result as None and tries the next strategy; if none succeeds it returns (None, None).",
+   "refs": [
+    {
+     "file": "mealie/services/scraper/recipe_scraper.py",
+     "symbol": "RecipeScraper._scrape_with_strategies",
+     "anchor": "Failed to scrape HTML with",
+     "grade": 2,
+     "reason": "the fallback",
+     "line": 144,
+     "line_sha": "e2f762867ccad07e"
+    }
+   ]
+  },
+  {
+   "id": "m40",
+   "category": "error_handling",
+   "split": "heldout",
+   "question": "Which exceptions get translated messages from the global mealie_registered_exceptions() mapping?",
+   "expected": "PermissionDenied, NoEntryFound and RecursiveRecipe, which are Mealie's own, and IntegrityError, which is SQLAlchemy's and not a custom Mealie exception.",
+   "refs": [
+    {
+     "file": "mealie/core/exceptions.py",
+     "symbol": "mealie_registered_exceptions",
+     "anchor": "def mealie_registered_exceptions",
+     "grade": 2,
+     "reason": "the mapping",
+     "line": 90,
+     "line_sha": "c87dc37f2d08dc81"
+    }
+   ]
+  },
+  {
+   "id": "m41",
+   "category": "error_handling",
+   "split": "dev",
+   "question": "What happens when a scheduled task raises an error?",
+   "expected": "The wrapper logs it so the other tasks still run.",
+   "refs": [
+    {
+     "file": "mealie/services/scheduler/scheduler_service.py",
+     "symbol": "_scheduled_task_wrapper",
+     "anchor": "Error in scheduled task func",
+     "grade": 2,
+     "reason": "the handling",
+     "line": 60,
+     "line_sha": "8a371cda7056a324"
+    }
+   ]
+  },
+  {
+   "id": "m42",
+   "category": "error_handling",
+   "split": "heldout",
+   "question": "How are request validation errors reported while developing?",
+   "expected": "register_debug_handler returns 422 with the message and logs it; not installed in production.",
+   "refs": [
+    {
+     "file": "mealie/routes/handlers.py",
+     "symbol": "register_debug_handler",
+     "anchor": "def register_debug_handler",
+     "grade": 2,
+     "reason": "the handler",
+     "line": 18,
+     "line_sha": "2bcedde343e7576f"
+    }
+   ]
+  },
+  {
+   "id": "m43",
+   "category": "architecture",
+   "split": "dev",
+   "question": "What order are the HTTP middlewares added in?",
+   "expected": "Registered in the source as GZip, Session, LocaleContext, BodySizeLimit, then CORS when not in production. Starlette executes them in reverse on a request: CORS (if added), BodySizeLimit, LocaleContext, Session, GZip.",
+   "refs": [
+    {
+     "file": "mealie/app.py",
+     "symbol": null,
+     "anchor": "app.add_middleware(GZipMiddleware",
+     "grade": 2,
+     "reason": "module level setup",
+     "line": 115,
+     "line_sha": "7d7755a5e4bfb64a"
+    }
+   ]
+  },
+  {
+   "id": "m44",
+   "category": "architecture",
+   "split": "heldout",
+   "question": "How do domain events reach different notification channels?",
+   "expected": "EventBusService dispatches to an Apprise listener and a webhook listener. AppriseEventListener publishes through ApprisePublisher and WebhookEventListener through WebhookPublisher.",
+   "refs": [
+    {
+     "file": "mealie/services/event_bus_service/event_bus_service.py",
+     "symbol": "EventBusService._get_listeners",
+     "anchor": "def _get_listeners",
+     "grade": 2,
+     "reason": "the channels",
+     "line": 57,
+     "line_sha": "4ea9085d67443467"
+    },
+    {
+     "file": "mealie/services/event_bus_service/event_bus_service.py",
+     "symbol": "EventBusService.dispatch",
+     "anchor": "def dispatch(",
+     "grade": 2,
+     "reason": "builds and sends the event",
+     "line": 69,
+     "line_sha": "bb616c15cc710bad"
+    },
+    {
+     "file": "mealie/services/event_bus_service/event_bus_listeners.py",
+     "symbol": "AppriseEventListener.__init__",
+     "anchor": "ApprisePublisher())",
+     "grade": 1,
+     "reason": "the Apprise channel's publisher",
+     "line": 76,
+     "line_sha": "a61330855694ccd2"
+    },
+    {
+     "file": "mealie/services/event_bus_service/event_bus_listeners.py",
+     "symbol": "WebhookEventListener.__init__",
+     "anchor": "WebhookPublisher())",
+     "grade": 1,
+     "reason": "the webhook channel's publisher",
+     "line": 139,
+     "line_sha": "00366f9bb730c840"
+    }
+   ]
+  },
+  {
+   "id": "m45",
+   "category": "architecture",
+   "split": "dev",
+   "question": "How can a different ingredient parsing engine be selected?",
+   "expected": "get_parser returns OpenAIParser for the openai choice; otherwise it looks the choice up in __registrar (nlp: NLPParser, brute: BruteForceParser), defaulting to NLPParser.",
+   "refs": [
+    {
+     "file": "mealie/services/parser_services/ingredient_parser.py",
+     "symbol": "get_parser",
+     "anchor": "returns an ingredient parser based on the string enum value",
+     "grade": 2,
+     "reason": "the factory",
+     "line": 327,
+     "line_sha": "7cd1d78619a08717"
+    },
+    {
+     "file": "mealie/services/parser_services/ingredient_parser.py",
+     "symbol": "__registrar",
+     "anchor": "__registrar: dict[RegisteredParser",
+     "grade": 1,
+     "reason": "the mapping",
+     "line": 317,
+     "line_sha": "7571e0a3a6cb490c",
+     "not_indexed": true
+    }
+   ]
+  },
+  {
+   "id": "m46",
+   "category": "unanswerable",
+   "split": "dev",
+   "question": "How does Mealie process credit card payments for premium plans?",
+   "expected": "Not in this repository.",
+   "refs": [],
+   "unanswerable_because": "Mealie has no billing or payment code."
+  },
+  {
+   "id": "m47",
+   "category": "unanswerable",
+   "split": "heldout",
+   "question": "Where is the Redis message broker configured for Celery workers?",
+   "expected": "Not in this repository.",
+   "refs": [],
+   "unanswerable_because": "There is no Celery or Redis broker; jobs run on an in-process asyncio scheduler."
+  },
+  {
+   "id": "m48",
+   "category": "unanswerable",
+   "split": "dev",
+   "question": "What GraphQL schema does the API expose?",
+   "expected": "Not in this repository.",
+   "refs": [],
+   "unanswerable_because": "The API is REST only (FastAPI routers)."
+  },
+  {
+   "id": "m49",
+   "category": "unanswerable",
+   "split": "heldout",
+   "question": "How is two factor authentication with TOTP codes verified?",
+   "expected": "Not in this repository.",
+   "refs": [],
+   "unanswerable_because": "No TOTP or 2FA implementation was found in the Python sources."
+  }
+ ],
+ "review": {
+  "status": "pending_human_review",
+  "reviewer": null,
+  "reviewed_at": null,
+  "labels_sha256": null
+ },
+ "provenance": "Questions and labels written by the assistant that implemented the tokenizer, from source reading, after the tokenizer was written and before any retrieval was run on them. Not independently verified.",
+ "revisions": [
+  {
+   "version": "mealie-3.33.0-v2",
+   "changed": [
+    "m04",
+    "m10",
+    "m13",
+    "m16",
+    "m18",
+    "m20",
+    "m21",
+    "m23",
+    "m29",
+    "m36",
+    "m38",
+    "m39",
+    "m40",
+    "m43",
+    "m44",
+    "m45"
+   ],
+   "basis": "Corrections specified after an advisory AI second-pass review, checked against the pinned source and applied by the label author's assistant. Made after development-split retrieval had been run. Not a human review."
+  }
+ ]
+}

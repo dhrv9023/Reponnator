@@ -8,7 +8,9 @@ and generic type parameters.
 
 from __future__ import annotations
 
-from parsing import ParsedClass, ParsedFunction, ParsedImport
+import re
+
+from parsing import ParsedClass, ParsedFunction
 from parsing.languages.javascript_parser import JavaScriptParser
 from utils.logger import get_logger
 
@@ -20,6 +22,8 @@ class TypeScriptParser(JavaScriptParser):
 
     language_name  = "typescript"
     language_label = "TypeScript"
+    _CLASS_QUERY = "[(class_declaration) (abstract_class_declaration) (class)] @class"
+    _FIELD_QUERY = "(public_field_definition) @field"
 
     def extract_classes(self, tree, source_bytes: bytes, file_path: str) -> list[ParsedClass]:
         """Extends JS class extraction with interfaces, enums, abstract classes."""
@@ -38,9 +42,8 @@ class TypeScriptParser(JavaScriptParser):
 
                 # Heritage (extends for interfaces)
                 bases: list[str] = []
-                heritage = node.child_by_field_name("extends_clause")
-                if heritage:
-                    for ch in heritage.named_children:
+                for heritage in node.children:
+                    for ch in heritage.named_children if heritage.type in ("extends_clause", "extends_type_clause") else ():
                         bases.append(self.get_node_text(ch, source_bytes))
 
                 classes.append(ParsedClass(
@@ -69,17 +72,6 @@ class TypeScriptParser(JavaScriptParser):
                     decorators=["enum"],
                 ))
 
-        # Abstract class detection — patch existing classes
-        src = source_bytes.decode("utf-8", errors="replace")
-        for cls in classes:
-            if not cls.is_interface:
-                line_start = cls.start_line - 1
-                lines = src.splitlines()
-                if 0 <= line_start < len(lines):
-                    line_text = lines[line_start]
-                    if "abstract class" in line_text:
-                        cls.is_abstract = True
-
         return classes
 
     def extract_functions(self, tree, source_bytes: bytes, file_path: str) -> list[ParsedFunction]:
@@ -93,7 +85,7 @@ class TypeScriptParser(JavaScriptParser):
             idx = fn.start_line - 1
             if 0 <= idx < len(lines):
                 line = lines[idx]
-                if "private " in line:
+                if re.match(r"\s*(?:static\s+|readonly\s+)*private\s", line):          # not a constructor's "private x" parameter
                     fn.is_private = True
                 elif "public " in line or "protected " in line:
                     # keep as-is (public = not private, protected = not private)

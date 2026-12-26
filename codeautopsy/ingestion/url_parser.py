@@ -21,7 +21,7 @@ Handles every realistic input format:
 import re
 from dataclasses import dataclass
 from typing import Optional
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import unquote, urlparse
 
 from utils.logger import get_logger
 
@@ -65,6 +65,9 @@ class ParsedURL:
 
     normalized_url: str
     """Canonical ``https://github.com/owner/repo`` form."""
+
+    ref_path: Optional[str] = None
+    """Everything after ``/tree/`` or ``/blob/``.  A branch name can contain slashes, so only GitHub can tell where it ends."""
 
 
 def parse_github_url(raw_input: str) -> ParsedURL:
@@ -133,12 +136,19 @@ def parse_github_url(raw_input: str) -> ParsedURL:
         branch=branch,
         original_url=raw_input,
         normalized_url=normalized,
+        ref_path=_ref_path(raw) if branch else None,
     )
 
 
 # ---------------------------------------------------------------------------
 # Internal parsers
 # ---------------------------------------------------------------------------
+
+def _ref_path(raw: str) -> str:
+    """``feature/x/src`` from ``.../tree/feature/x/src?tab=readme``."""
+    path = re.split(r"/(?:tree|blob)/", raw, maxsplit=1)[-1]
+    return unquote(re.split(r"[?#]", path, maxsplit=1)[0]).strip("/")
+
 
 def _try_ssh(raw: str) -> tuple[Optional[str], Optional[str], Optional[str]]:
     """Attempt to parse an SSH-format URL (git@github.com:owner/repo.git)."""
@@ -276,7 +286,7 @@ def _validate_repo_name(repo_name: str, raw: str) -> None:
             f"Repository name {repo_name!r} is {len(repo_name)} characters long; "
             f"GitHub limits repository names to {_MAX_REPO_LEN} characters."
         )
-    if not _REPO_RE.match(repo_name):
+    if not _REPO_RE.match(repo_name) or repo_name.strip(".") == "":      # "." and ".." are folders, not names
         raise ValueError(
             f"Repository name {repo_name!r} contains invalid characters.\n"
             "GitHub repository names may only contain alphanumeric characters, "

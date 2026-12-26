@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from "react";
+import { OPEN_HELP } from "./openHelp";
 import { useChat } from "./useChat";
 import ChatWidget from "./ChatWidget";
 import "./helpChat.css";
 
-export const HelpChat: React.FC = () => {
+/** `launcher` false: no floating button (the application header opens the panel through `OPEN_HELP`). */
+export const HelpChat: React.FC<{ launcher?: boolean }> = ({ launcher = true }) => {
   const chat = useChat();
   const { isOpen, openChat, closeChat } = chat;
 
@@ -20,6 +22,18 @@ export const HelpChat: React.FC = () => {
       clearTimeout(pulseTimer);
     };
   }, []);
+
+  useEffect(() => {
+    window.addEventListener(OPEN_HELP, openChat);
+    return () => window.removeEventListener(OPEN_HELP, openChat);
+  }, [openChat]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") closeChat(); };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [isOpen, closeChat]);
 
   const handleFABClick = () => {
     if (isOpen) {
@@ -38,7 +52,11 @@ export const HelpChat: React.FC = () => {
         for premium browser-native entry and exit slide-and-fade transitions.
       */}
       <div
-        className={`fixed bottom-24 right-4 z-50 w-[calc(100vw-2rem)] sm:w-[380px] h-[calc(100vh-7.5rem)] sm:h-[560px] transition-all duration-300 origin-bottom-right transform ${
+        role="dialog"
+        aria-label="CodeAutopsy Help"
+        // closed: also out of the tab order
+        {...(isOpen ? {} : { inert: "" })}
+        className={`fixed ${launcher ? "bottom-24" : "bottom-4"} right-4 z-50 w-[calc(100vw-2rem)] sm:w-[380px] h-[calc(100vh-7.5rem)] sm:h-[560px] transition-all duration-300 origin-bottom-right transform ${
           isOpen
             ? "opacity-100 scale-100 translate-y-0"
             : "opacity-0 scale-95 translate-y-8 pointer-events-none"
@@ -51,8 +69,8 @@ export const HelpChat: React.FC = () => {
         />
       </div>
 
-      {/* Floating Action Button (FAB) */}
-      <button
+      {/* Floating Action Button (FAB), on the homepage only */}
+      {launcher && <button
         onClick={handleFABClick}
         className={`fixed bottom-6 right-6 z-50 w-14 h-14 rounded-full bg-gradient-to-tr from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 active:scale-95 text-white flex items-center justify-center shadow-xl select-none cursor-pointer focus:outline-none transition-all duration-200 ${
           shouldPulse ? "animate-fab-attention" : "box-shadow: 0 8px 32px rgba(99, 102, 241, 0.4)"
@@ -99,7 +117,7 @@ export const HelpChat: React.FC = () => {
             <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-red-500 border border-white"></span>
           </span>
         )}
-      </button>
+      </button>}
     </div>
   );
 };

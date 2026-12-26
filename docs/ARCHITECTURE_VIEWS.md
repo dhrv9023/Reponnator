@@ -82,7 +82,7 @@ Only a `pinned` snapshot gets GitHub links, always `…/blob/<commit>/<path>#L10
 * Labels are untrusted. The server removes control and text-direction characters and limits the length; React renders them as text. No HTML, Mermaid or other diagram language is generated, so there is no markup to inject into. (The frontend never used the Mermaid library; the old workspace reads arrows out of Mermaid text.)
 * Repository keys must match `owner__repo` without separators and resolve to a direct child of the data folder.
 * Source excerpts are requested by evidence id, never by path, limited to 60 lines and passed through `redact_text`. Redaction is pattern-based.
-* **Release blockers, not fixed here:** `DELETE /api/repos/{repo_key}` has no authentication and no path validation; `VITE_GROQ_API_KEY` is compiled into the browser bundle. Do not deploy the application publicly.
+* Repository deletion and the Help chat key, earlier release blockers, are fixed; open risks are in [SECURITY.md](SECURITY.md). Still not ready for public deployment.
 
 ## Drawing (`src/architecture/layout.ts`)
 
@@ -118,3 +118,27 @@ Arrows are led around boxes they do not belong to: the first version let them pa
 * Lines, and so the order of calls, are exact for Python only.
 * Views with more than about 100 arrows are dense; selecting a box dims everything else.
 * Two clients of the same database are two nodes.
+
+
+## Overview, Key Files and file inspector
+
+Three further endpoints present the same blueprint without drawing a graph.  They are projections too: no analysis, no model.
+
+| Endpoint | Module | Answers |
+|---|---|---|
+| `GET /api/architecture/{repo}/overview` | `architecture/overview.py` | How is this repository built: introduction, technology signature, system structure, core-files preview, observations |
+| `GET /api/architecture/{repo}/key-files` | `architecture/keyfiles.py` | Which files make it work: paged index with `q`, `role`, `sort`, `offset`, `limit`, `everything` |
+| `GET /api/architecture/{repo}/file?path=` | `architecture/keyfiles.py` | One file: roles and reasons, symbols, redacted excerpt, neighbouring files, evidence |
+
+The response shapes are in `architecture/page_models.py` (`extra="forbid"`; a test compares every builder with them).
+
+**Technologies** are listed only with evidence and keep the blueprint's `usage_level` apart: declared, imported, initialized, used in an operation.
+Infrastructure is "configured, not observed running".  A dependency that names the client of a data store or broker is merged into that entry.
+
+**Roles of a file** need a blueprint fact: entry point, verified route, `mounts`, data-store usage evidence, external-service calling symbol, broker or
+channel, infrastructure file, manifest evidence, or an established `calls` path of at most three steps from an entry handler.  `ROLES` fixes the tier of each
+role.  Order: tier, helper scripts after application code (`support.HELPER_DIRS`), number of evidenced roles, path.  Size and connection counts are never used.
+Business logic and application state are not assigned, because the blueprint holds no evidence that identifies them.
+
+**Caching.**  Derived pages are kept in `Index.memo`, which lives and dies with the `Index` (rebuilt when any blueprint input changes).
+**Safety.**  `file` accepts only paths present in the analysis, reads below `files/`, and redacts the excerpt.  `role` is validated against `ROLES`.

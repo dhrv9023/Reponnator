@@ -534,6 +534,15 @@ class TestVectorStore:
         result = vs.sanitize_collection_name(long_name)
         assert len(result) <= 63
 
+    def test_two_repositories_never_share_a_collection(self):
+        """``acme/foo.bar`` and ``acme/foo_bar`` did, so code of one was found for questions about the other."""
+        from chunking.vector_store import VectorStore
+        name = VectorStore.__new__(VectorStore).sanitize_collection_name
+        repos = ["a__foo.bar", "a__foo_bar", "a__foo-bar", "a__" + "x" * 80 + "1", "a__" + "x" * 80 + "2"]
+        names = [name("codeautopsy__" + r) for r in repos]
+        assert len(set(names)) == len(repos) and all(3 <= len(n) <= 63 for n in names)
+        assert name("codeautopsy__pallets__flask") == "codeautopsy__pallets__flask"      # an index built before this keeps its name
+
     def test_add_and_count_chunks(self):
         from chunking.vector_store import VectorStore
         from chunking.embedder import Embedder
@@ -618,10 +627,7 @@ class TestVectorStore:
 class TestPhase3Integration:
     """
     Full pipeline integration tests.
-    Require:
-      - Phase 2 output for pallets/itsdangerous to exist at
-        data/repos/pallets__itsdangerous/parsed/
-      - sentence-transformers and chromadb installed
+    Run over the vendored pallets/itsdangerous snapshot (tests/fixtures).  Require sentence-transformers and chromadb.
     """
 
     @pytest.fixture(autouse=True)
@@ -630,12 +636,11 @@ class TestPhase3Integration:
         pytest.importorskip("chromadb")
 
     @pytest.fixture
-    def repo_folder(self, real_repo_copy):
-        # A copy in the temporary data folder: chunking rewrites chunks/, which must not happen to real data.
-        folder = real_repo_copy("pallets__itsdangerous")
-        if not (folder / "parsed" / "parse_manifest.json").exists():
-            pytest.skip("Phase 2 output for pallets/itsdangerous not found")
-        return folder
+    def repo_folder(self, itsdangerous_repo):
+        from parsing.parse_orchestrator import parse_repository
+
+        parse_repository(itsdangerous_repo, force_reparse=True)
+        return itsdangerous_repo
 
     def test_full_pipeline_creates_manifest(self, repo_folder, tmp_path):
         from chunking.chunk_orchestrator import chunk_and_embed_repository

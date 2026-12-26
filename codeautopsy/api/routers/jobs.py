@@ -6,6 +6,7 @@ import logging
 from typing import Optional, List
 from fastapi import APIRouter, Query
 
+from api.middleware.error_handler import CodeAutopsyAPIError
 from api.models import JobStatusResponse
 from api.services import job_manager, JobStatus
 
@@ -19,8 +20,7 @@ async def get_job_status(job_id: str):
     job = await job_manager.get_job(job_id)
     
     if not job:
-        from api.middleware import RepoNotFoundError
-        raise RepoNotFoundError(f"job:{job_id}")
+        raise CodeAutopsyAPIError("There is no such job. Finished jobs are kept for a limited time.", 404)
     
     return JobStatusResponse(
         job_id=job.job_id,
@@ -38,18 +38,10 @@ async def get_job_status(job_id: str):
 @router.get("", response_model=List[JobStatusResponse])
 async def list_jobs(
     repo_key: Optional[str] = Query(None, description="Filter by repository key"),
-    status: Optional[str] = Query(None, description="Filter by status (queued, running, complete, failed)")
+    status: Optional[JobStatus] = Query(None, description="Filter by status (queued, running, complete, failed)")
 ):
     """List all jobs with optional filters."""
-    # Convert status string to enum
-    status_enum = None
-    if status:
-        try:
-            status_enum = JobStatus(status)
-        except ValueError:
-            pass
-    
-    jobs = await job_manager.list_jobs(repo_key=repo_key, status=status_enum)
+    jobs = await job_manager.list_jobs(repo_key=repo_key, status=status)
     
     return [
         JobStatusResponse(

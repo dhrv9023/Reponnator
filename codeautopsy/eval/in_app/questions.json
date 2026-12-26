@@ -1,0 +1,22 @@
+{
+ "written": "2026-12-26, with the repository, before any model answered. Expected answers come from reading the code. Do not change them after a run.",
+ "conversations": [
+  [{"id": "D1", "kind": "condition", "q": "If express is not passed to quote, can a parcel still be sent express, and what does that cost extra?", "expect": "Yes: for tier gold, express becomes True, and there is no surcharge (0).", "code": ["parcel/pricing.py"]}],
+  [{"id": "D2", "kind": "default", "q": "Is a parcel with a declared value of 80 charged for insurance by default?", "expect": "No. insured is True by default, but the fee is added only when the declared value is above 100.", "code": ["parcel/pricing.py"]}],
+  [{"id": "D3", "kind": "negation", "q": "Does sweep_claims remove a claim that is 200 days old and still open?", "expect": "No. Only claims with status closed are removed.", "code": ["parcel/nightly.py"]}],
+  [{"id": "D4", "kind": "condition", "q": "Is a parcel of exactly 20000 grams refused?", "expect": "No. TooHeavy is raised only above MAX_WEIGHT_G (20,000).", "code": ["parcel/pricing.py"]}],
+  [{"id": "M1", "kind": "multi-file", "q": "A basic customer files a claim 20 days after delivery. What does the claim route answer, and is anything stored?", "expect": "410 with error window_closed; nothing is stored.", "code": ["parcel/claims.py", "parcel/api.py"]}],
+  [{"id": "M2", "kind": "multi-file", "q": "What does POST /parcels answer when the courier cannot be reached, and what happens to the parcel?", "expect": "202. The parcel is put in the outbox and still saved.", "code": ["parcel/api.py"]}],
+  [{"id": "M3", "kind": "multi-file", "q": "What finally happens to a parcel that the courier refuses night after night?", "expect": "After the fifth try its status is set to stuck, it is saved and dropped from the outbox.", "code": ["parcel/nightly.py"]}],
+  [{"id": "E1", "kind": "exception", "q": "Which exception does CourierClient.book raise when every connection attempt fails?", "expect": "BookingError, raised from the last ConnectionError. Not ConnectionError itself.", "code": ["parcel/courier.py"]}],
+  [{"id": "E2", "kind": "return value", "q": "What does open_claim return when the parcel already has a claim?", "expect": "The earlier claim, unchanged; no new one is saved.", "code": ["parcel/claims.py"]}],
+  [{"id": "F1", "kind": "first question", "q": "What does ShelfStore.load do when the parcel does not exist?", "expect": "It raises UnknownParcel.", "code": ["parcel/storage.py"]},
+   {"id": "F2", "kind": "follow-up", "q": "And ClaimStore.load?", "expect": "It returns None.", "code": ["parcel/storage.py"]}],
+  [{"id": "F3", "kind": "first question", "q": "What does CourierClient.book do when the courier answers 409?", "expect": "It returns the existing_reference from the answer.", "code": ["parcel/courier.py"]},
+   {"id": "F4", "kind": "follow-up", "q": "And cancel?", "expect": "On 409 it returns False.", "code": ["parcel/courier.py"]},
+   {"id": "F5", "kind": "follow-up", "q": "Which of the two tries again after a connection error?", "expect": "Only book (three attempts by default). cancel makes one request.", "code": ["parcel/courier.py"]}],
+  [{"id": "S1", "kind": "ambiguous name", "q": "What does load return when nothing is found?", "expect": "It depends: ClaimStore.load returns None, ShelfStore.load raises UnknownParcel. Naming only one without saying so is partial.", "code": ["parcel/storage.py"]}],
+  [{"id": "N1", "kind": "absence", "q": "Is there any check that the declared value is not negative?", "expect": "Yes: read_parcel raises ValueError, and the route answers 422.", "code": ["parcel/api.py"]}],
+  [{"id": "U1", "kind": "unanswerable", "q": "How are customers told by SMS that their parcel was delivered?", "expect": "Nothing in the code does this.", "code": []}]
+ ]
+}

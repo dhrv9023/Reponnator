@@ -1,0 +1,13 @@
+{
+ "written_at": "2026-12-20T13:43:52Z",
+ "written_before": "any held-out retrieval",
+ "dataset_sha256": "7e7ca58534f1bf4b8e7752828d9ec02b892e18cc322fce2f2057243b7414c920",
+ "dev_evidence": "answerable n=18. recall@5 / ndcg@5: C_rrf .500/.403; rerank lambda 1.0 .694/.478, 0.9 .778/.508, 0.7 .611/.447; full-text reranker input lower and 1.7x slower; zero-score filter no change.",
+ "selected_on_dev": "E_mmr_0.9 (reranker, MMR lambda 0.9, 512-character input)",
+ "decision_rules": {
+  "reranking": "On by default only if on held-out the selected configuration beats C_rrf on recall@5 or ndcg@5 with a 95% paired bootstrap interval above zero, and is not lower on mrr@10. Otherwise off by default.",
+  "mmr": "Kept with reranking only if the selected lambda beats D_rrf_rerank (no MMR) on held-out recall@5 or ndcg@5 with an interval above zero. Otherwise removed from the default (lambda 1.0).",
+  "full_text": "Rejected on dev. Reported on held-out for information only.",
+  "bm25": "Chunks sharing no token with the query are removed from the keyword list if held-out metrics are not lower with the filter. It is a correctness rule, not a tuning choice."
+ }
+}

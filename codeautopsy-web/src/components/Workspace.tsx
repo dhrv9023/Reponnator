@@ -27,7 +27,7 @@ export default function Workspace({ repoKey = "karpathy__nanogpt", isDark = true
   const [loading, setLoading] = useState(true);
   const [selectedNode, setSelectedNode] = useState<CustomNode | null>(null);
   const [chatInput, setChatInput] = useState('');
-  const [chatHistory, setChatHistory] = useState<Array<{ sender: 'user' | 'assistant'; text: string; citation?: any }>>([]);
+  const [chatHistory, setChatHistory] = useState<Array<{ sender: 'user' | 'assistant'; text: string; citations?: { code: string; lineRange: string; url?: string }[] }>>([]);
   const [activeCodeCitation, setActiveCodeCitation] = useState<{ code: string; lines: string } | null>(null);
   const [highlightedElement, setHighlightedElement] = useState<string | null>(null);
   const [chatSessionId, setChatSessionId] = useState<string | undefined>(undefined);
@@ -133,17 +133,19 @@ export default function Workspace({ repoKey = "karpathy__nanogpt", isDark = true
       const response = await apiClient.askQuestion(repoKey, userMsg, chatSessionId);
       setChatSessionId(response.session_id);
       
-      const citationData = response.citations && response.citations.length > 0 ? {
-        code: response.citations[0].snippet || "",
-        lineRange: `${response.citations[0].filename} (Lines ${response.citations[0].line_start || 1}-${response.citations[0].line_end || 50})`
-      } : undefined;
+      // Only what the backend knows: no line numbers are filled in when it sends none.
+      const citations = (response.citations ?? []).map((c) => ({
+        code: c.snippet || "No source excerpt is available for this citation.",
+        lineRange: c.line_start && c.line_end ? `${c.filename} (Lines ${c.line_start}-${c.line_end})` : c.filename,
+        url: c.source_url || undefined,
+      }));
 
       setChatHistory(prev => [...prev, {
         sender: 'assistant',
         text: response.answer,
-        citation: citationData
+        citations
       }]);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
       setChatHistory(prev => [...prev, {
         sender: 'assistant',
@@ -484,10 +486,10 @@ export default function Workspace({ repoKey = "karpathy__nanogpt", isDark = true
                 }}
               >
                 <div>{msg.text}</div>
-                {msg.citation && (
-                  <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid var(--border-color)' }}>
+                {msg.citations?.map((citation, index) => (
+                  <div key={index} style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid var(--border-color)' }}>
                     <button
-                      onClick={() => setActiveCodeCitation({ code: msg.citation.code, lines: msg.citation.lineRange })}
+                      onClick={() => setActiveCodeCitation({ code: citation.code, lines: citation.lineRange })}
                       style={{
                         background: 'none',
                         border: 'none',
@@ -501,10 +503,13 @@ export default function Workspace({ repoKey = "karpathy__nanogpt", isDark = true
                         gap: '4px',
                       }}
                     >
-                      📄 Click to inspect citation: {msg.citation.lineRange}
+                      📄 Click to inspect citation: {citation.lineRange}
                     </button>
+                    {citation.url && (
+                      <a href={citation.url} target="_blank" rel="noopener noreferrer" style={{ marginLeft: '8px', fontSize: '11px', color: 'var(--accent-color)' }}>GitHub ↗</a>
+                    )}
                   </div>
-                )}
+                ))}
               </div>
             ))}
             {isTyping && (

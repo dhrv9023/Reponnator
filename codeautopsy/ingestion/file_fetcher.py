@@ -111,6 +111,7 @@ def fetch_repository(
     owner: str,
     repo_name: str,
     branch: Optional[str] = None,
+    ref_path: Optional[str] = None,
 ) -> FetchResult:
     """
     Execute the complete ingestion pipeline for a single GitHub repository.
@@ -131,6 +132,7 @@ def fetch_repository(
         owner:         Repository owner (user or organisation).
         repo_name:     Repository name.
         branch:        Branch, tag or commit to fetch; ``None`` uses the default branch.
+        ref_path:      What follows ``/tree/`` in the address, when ``branch`` is not known: the branch name can contain slashes.
 
     Returns:
         A :class:`FetchResult` dataclass.
@@ -164,6 +166,8 @@ def fetch_repository(
     if metadata.get("is_fork"):
         logger.info("Note: %r is a fork.", full_name)
 
+    if not branch and ref_path:
+        branch = github_client.resolve_ref_path(repo, ref_path) if "/" in ref_path else ref_path
     effective_branch = branch or metadata["default_branch"]
     logger.info("Target branch: %r", effective_branch)
 
@@ -226,6 +230,22 @@ def fetch_repository(
             to_fetch.append(entry)
         else:
             skipped_files.append(SkippedFile(path=path, reason=reason, size_bytes=size_bytes))
+
+    # The size limit, from the sizes GitHub lists: checked before downloading, or a huge repository is held in memory first.
+    # The check on the real sizes after the download stays.
+    selected: list[dict[str, Any]] = []
+    planned_bytes = 0
+    for entry in sorted(to_fetch, key=lambda e: e["path"]):
+        if planned_bytes + entry["size"] > MAX_TOTAL_SIZE_BYTES:
+            skipped_files.append(SkippedFile(path=entry["path"], reason="total size limit reached", size_bytes=entry["size"]))
+        else:
+            selected.append(entry)
+            planned_bytes += entry["size"]
+    if len(selected) < len(to_fetch):
+        msg = (f"Total size limit ({MAX_TOTAL_SIZE_BYTES / 1_000_000:.0f} MB): {len(to_fetch) - len(selected)} of {len(to_fetch)} files were not downloaded.")
+        logger.warning(msg)
+        warnings.append(msg)
+        to_fetch = selected
 
     logger.info(
         "Found %d total blobs, %d code files after filtering (%d skipped by filter).",

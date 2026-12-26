@@ -132,5 +132,19 @@ Only decisions that were actually taken are recorded. Where an earlier rationale
 ## D-007 — Academy built without new dependencies (this session)
 - No router/highlighter/Mermaid dependency: `?view=` routing, a regex tokenizer and inline SVG/CSS diagrams. Reason: offline operation and no new dependencies were requirements.
 
+## D-038 — Control flow is read by a parser, not left to the model
+- **Context:** asked whether `TimestampSigner.validate` raises for a bad signature, `qwen2.5:3b` answered yes, although the code catches it and returns `False`. Three prompt wordings did not cure it; one that asked for quoted evidence first made the model repeat itself.
+- **Decision:** `rag/code_facts.py` reads raised and caught exceptions, their conditions and the inheritance from Python's syntax tree. They are added to the prompt for the names in the question.
+- **Limits:** Python only. An exception that comes out of a called function is not followed. What the tree does not settle is left out.
+
+## D-039 — One short prompt instead of one persona and template per question type
+- **Context:** the old templates were looked up under upper-case names while question types are lower case, so none was ever used. Their examples named functions that do not exist.
+- **Decision:** one set of rules, one line per kind of question, and short answers. The temperature is 0, so the same question about the same code gives the same prompt and answer.
+
+## D-040 — One stored copy per repository; another branch or commit replaces it
+- **Context:** a link to another branch returned the first analysis and reported success.
+- **Decision:** the link's branch or commit is resolved first. If the stored copy is another version, it is fetched again. The replaced copy is not served and is removed when the repository is deleted.
+- **Alternative not taken:** several versions side by side. Every path, index and link is keyed by repository, so that would have been a much larger change.
+
 ## Unknown / undocumented
 Original reasons for the first graph-loader layout and the 1.0-on-empty evaluator defaults are not recorded anywhere in the repository.

@@ -1,16 +1,23 @@
 import { useState } from 'react';
 import useTypewriter from '../hooks/useTypewriter';
 import IngestionConsole from './IngestionConsole';
+import RecentRepositories from './product/RecentRepositories';
+import { repositoryUrl } from './product/nav';
 
 const TYPEWRITER_TEXT =
   'Most tools answer "What does this code do?" — we answer "Why was it built this way?" Drop any public GitHub repo. Get the architecture back.';
 
 
 interface HeroSectionProps {
-  currentView: 'hero' | 'ingestion' | 'workspace';
-  setView: (view: 'hero' | 'ingestion' | 'workspace') => void;
+  currentView: 'hero' | 'ingestion';
   isDark: boolean;
-  onIngestComplete?: (repoKey: string) => void;
+  /** the repository being analysed, taken from the page address */
+  analysisUrl: string;
+  /** fetch the repository again instead of using the stored copy */
+  fresh: boolean;
+  onAnalyse: (url: string) => void;
+  onCancel: () => void;
+  onIngestComplete: (repoKey: string) => void;
 }
 
 interface StageData {
@@ -67,7 +74,7 @@ const STAGES: StageData[] = [
   },
 ];
 
-export default function HeroSection({ currentView, setView, isDark, onIngestComplete }: HeroSectionProps) {
+export default function HeroSection({ currentView, isDark, analysisUrl, fresh, onAnalyse, onCancel, onIngestComplete }: HeroSectionProps) {
   const { displayed, done } = useTypewriter({
     text:       TYPEWRITER_TEXT,
     speed:      32,
@@ -77,21 +84,15 @@ export default function HeroSection({ currentView, setView, isDark, onIngestComp
   const [repoInput, setRepoInput] = useState('');
   const [inputError, setInputError] = useState('');
   const [activeStage, setActiveStage] = useState<number>(0);
-  const [submittedUrl, setSubmittedUrl] = useState('https://github.com/pallets/itsdangerous');
 
   const handleAnalyse = () => {
-    const url = repoInput.trim();
+    const url = repositoryUrl(repoInput);
     if (!url) {
-      setInputError('Please enter a GitHub repository URL.');
-      return;
-    }
-    if (!url.startsWith('https://github.com/') && !url.startsWith('http://github.com/')) {
-      setInputError('URL must start with https://github.com/');
+      setInputError(repoInput.trim() ? 'That is not a GitHub repository. Use https://github.com/owner/repository.' : 'Please enter a GitHub repository URL.');
       return;
     }
     setInputError('');
-    setSubmittedUrl(url);
-    setView('ingestion');
+    onAnalyse(url);
   };
 
   const activeTextColor = isDark ? '#fff' : '#000';
@@ -280,7 +281,7 @@ export default function HeroSection({ currentView, setView, isDark, onIngestComp
                   </div>
                   <input
                     id="repo-url-input"
-                    type="url"
+                    type="text"
                     placeholder="https://github.com/owner/repository"
                     value={repoInput}
                     onChange={e => { setRepoInput(e.target.value); setInputError(''); }}
@@ -324,56 +325,7 @@ export default function HeroSection({ currentView, setView, isDark, onIngestComp
                   <p style={{ fontSize: 12, color: '#ef4444', marginTop: 6, marginLeft: 4 }}>{inputError}</p>
                 )}
 
-                {/* Quick launch sample pills */}
-                <div style={{ marginTop: '16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <div style={{ fontSize: '11px', fontWeight: 600, color: isDark ? '#a1a1aa' : '#71717a', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                    Or try a pre-parsed sample repository:
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                    {[
-                      { name: 'karpathy/nanoGPT', key: 'karpathy__nanogpt' },
-                      { name: 'pallets/flask', key: 'pallets__flask' },
-                      { name: 'fastapi/fastapi', key: 'fastapi__fastapi' },
-                      { name: 'expressjs/express', key: 'expressjs__express' },
-                    ].map((sample) => (
-                      <button
-                        key={sample.key}
-                        onClick={() => {
-                          if (onIngestComplete) {
-                            onIngestComplete(sample.key);
-                          } else {
-                            setView('workspace');
-                          }
-                        }}
-                        style={{
-                          fontSize: '12px',
-                          fontFamily: 'var(--font-mono)',
-                          padding: '5px 12px',
-                          borderRadius: '9999px',
-                          background: isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.05)',
-                          border: isDark ? '1px solid rgba(255, 255, 255, 0.1)' : '1px solid rgba(0, 0, 0, 0.1)',
-                          color: isDark ? '#38bdf8' : '#0284c7',
-                          cursor: 'pointer',
-                          transition: 'all 0.2s ease',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                        }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.transform = 'translateY(-1px)';
-                          e.currentTarget.style.background = isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.08)';
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.transform = 'translateY(0)';
-                          e.currentTarget.style.background = isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.05)';
-                        }}
-                      >
-                        <span>🚀</span>
-                        <span>{sample.name}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <RecentRepositories />
               </div>
             </>
           ) : (
@@ -388,16 +340,9 @@ export default function HeroSection({ currentView, setView, isDark, onIngestComp
                 textAlign: 'center', 
                 transition: 'color 0.4s cubic-bezier(0.4, 0, 0.2, 1)' 
               }}>
-                ⏳ Deconstructing Codebase Architecture...
+                Analysing the repository
               </h2>
-              <IngestionConsole
-                repoUrl={submittedUrl}
-                onComplete={(key) => {
-                  if (onIngestComplete) onIngestComplete(key);
-                  else setView('workspace');
-                }}
-                onCancel={() => setView('hero')}
-              />
+              <IngestionConsole key={analysisUrl} repoUrl={analysisUrl} fresh={fresh} onComplete={onIngestComplete} onCancel={onCancel} />
             </div>
           )}
 

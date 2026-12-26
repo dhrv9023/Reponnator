@@ -3,6 +3,7 @@ api/middleware/__init__.py — FastAPI middleware
 """
 
 from .error_handler import (
+    CloudConsentRequired,
     RepoNotFoundError,
     PhaseNotCompleteError,
     JobAlreadyRunningError,
@@ -11,6 +12,7 @@ from .error_handler import (
 )
 
 __all__ = [
+    "CloudConsentRequired",
     "RepoNotFoundError",
     "PhaseNotCompleteError",
     "JobAlreadyRunningError",

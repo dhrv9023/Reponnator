@@ -25,11 +25,17 @@ The counting unit changed slightly (1A: distinct bare name per function; 1B: dis
 
 After Phase 2's `ModuleIndex` fix (a package's own `requests.py` no longer captures `import requests`): itsdangerous unchanged; CodeAutopsy 1364 / 4263 = 32.0 %, ambiguous 7.
 
-Phase 2 results, coverage and evaluation: [EVIDENCE.md](EVIDENCE.md).
+Phase 2 results, coverage and evaluation: [EVIDENCE.md](../EVIDENCE.md).
 
-Phase 3 schema, rules and evaluation: [REPO_BLUEPRINT.md](REPO_BLUEPRINT.md).
+Phase 3 schema, rules and evaluation: [REPO_BLUEPRINT.md](../REPO_BLUEPRINT.md).
 
-Phase 4 views, rules and evaluation: [ARCHITECTURE_VIEWS.md](ARCHITECTURE_VIEWS.md).
+Phase 4 views, rules and evaluation: [ARCHITECTURE_VIEWS.md](../ARCHITECTURE_VIEWS.md).
+
+## Retrieval benchmark, Step 2 (before Phase 6)
+
+Module-level and class-field chunks are indexed and evidence is scored on exact source lines. Development results
+are in `IDENTIFIER_RETRIEVAL.md`. The held-out set is not frozen or run; it waits for human label review
+(`HELDOUT_EVALUATION.md`). Next retrieval gap: indexed evidence that never becomes a candidate.
 
 ## Known limitations carried forward
 - **Release blockers:** the unauthenticated, unvalidated `DELETE /api/repos/{repo_key}` and the Groq key in the browser bundle (both described below). Phase 4 did not touch them.
@@ -39,10 +45,10 @@ Phase 4 views, rules and evaluation: [ARCHITECTURE_VIEWS.md](ARCHITECTURE_VIEWS.
 - Phase 1B's name-only fallback links calls across languages (a TypeScript `console.warn` to a Python method `warn`). The blueprint rejects such links; `call_graph.json` and its consumers (diagram, RAG, agent) still contain them.
 - `parsed/files/` is keyed by blob SHA, so files with identical content overwrite each other. The blueprint recovers them; chunking, diagram and story see only one.
 - Repositories ingested before Phase 2 must be re-ingested to include Docker/CI/Kubernetes files. Manifests deeper than one directory and anything under `packages/` are not ingested.
-- Security follow-up (found by the Phase 2 extractor on this repo, not fixed): `HelpChat/useChat.ts` calls `api.groq.com` from the browser with `VITE_GROQ_API_KEY`, which Vite compiles into the public bundle. The call belongs behind the backend.
+- Security follow-up (found by the Phase 2 extractor): the browser-side Groq call is fixed; the Help chat goes through `/api/help/ask`.
 - Call resolution is partial (32–42 %): the rest is mostly library/builtin-type receivers (`receiver_type_unknown`, `external_import`). Import-aware resolution is Python-only; other languages get same-file + unique-name (`inferred`) only. No flow-sensitive typing (loop variables, reassignment), no pytest-fixture modelling.
 - The Phase 1B effect on RAG/diagram/story quality is **unmeasured** (their code was not changed).
-- Security: neither follow-up listed here is fixed; do not deploy the application publicly before they are.
+- Security: the delete traversal and the browser-side key are fixed with regression tests; see [SECURITY.md](../SECURITY.md) for open risks. Not production-ready.
 - Entry points: Dockerfile `CMD`, shell scripts and config-driven starters are not detected; 15 library modules in this repo are reported `medium` because their only evidence is a `__main__` self-test block.
 - The story context builder reads decorator text for routes but the parser stores decorators without arguments, so its "HTTP routes" clue is effectively empty (found while working on entry points; out of scope here).
 - Retrieval evaluation has **not been run** (needs embedding models and an LLM); no Recall@5 baseline exists yet.

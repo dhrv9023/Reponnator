@@ -29,7 +29,7 @@ _KNOWN_TOKENS = re.compile(
     r"(AKIA[0-9A-Z]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_\w{20,}|xox[abposr]-[A-Za-z0-9-]{8,}|sk[-_](live|test|proj|ant)?[-_]?[A-Za-z0-9_-]{12,}"
     r"|rk_(live|test)_\w{8,}|AIza[0-9A-Za-z_\-]{20,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(\.[A-Za-z0-9_-]+)?)")
 _BEARER = re.compile(r"\b(bearer|basic)\s+[A-Za-z0-9._~+/=\-]{6,}", re.I)
-_ASSIGN = re.compile(r"""(?ix)(\b[\w.-]*(?:pass(?:word|wd|phrase)?|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential)[\w.-]*\s*(?:=|:)\s*)(?!\$|\{\{)("[^"]*"|'[^']*'|[^\s,;&'"]+)""")
+_ASSIGN = re.compile(r"""(?ix)(\b[\w.-]*(?:pass(?:word|wd|phrase)?|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential)[\w.-]*\s*(?:=|:)\s*)(?!\$|\{\{|\d{1,6}[ ]*\*[ ]*\d)("[^"]*"|'[^']*'|[^\s,;&'"]+)""")
 _FLAG = re.compile(r"(--?(?:password|passwd|token|secret|api-?key|requirepass)(?:=|\s+))(?!\$)(\S+)", re.I)
 _LONG = re.compile(r"(?<![\w/+-])[A-Za-z0-9_+=-]{28,}(?![\w/+-])")
 

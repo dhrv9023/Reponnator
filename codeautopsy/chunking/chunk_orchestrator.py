@@ -175,6 +175,9 @@ def _run_pipeline(
         entry_points   = _load_json_safe(parsed_dir / "entry_points.json", default=[])
         patterns       = _load_json_safe(parsed_dir / "patterns.json", default=[])
 
+    if not parsed_files:
+        raise ValueError("This repository has no source files in a supported language, so there is nothing to index.")
+
     logger.info("Loaded %d parsed files", len(parsed_files))
     metrics.total_files = len(parsed_files)
 
@@ -199,7 +202,17 @@ def _run_pipeline(
             "Incremental run: %d to process, %d unchanged, %d deleted",
             len(files_to_process), len(diff.unchanged_paths), len(diff.deleted_paths),
         )
+        if files_to_process or diff.deleted_paths:
+            # chunks.jsonl, chunk_index.json and the manifest describe the whole repository and are written in one
+            # piece, so a partial run would drop every unchanged file from them.  The embedding cache keeps this cheap.
+            registry.clear()
+            vector_store.delete_collection(owner, repo_name)
+            files_to_process, old_chunk_ids = parsed_files, []
     else:
+        # No chunk manifest, e.g. the repository was fetched again: vectors left in the collection are of old code.
+        registry.clear()
+        if vector_store.collection_exists(owner, repo_name):
+            vector_store.delete_collection(owner, repo_name)
         files_to_process = parsed_files
         old_chunk_ids    = []
         metrics.files_new = len(parsed_files)
@@ -229,6 +242,7 @@ def _run_pipeline(
         all_chunks = _create_chunks_concurrent(
             files_to_process, chunker, owner, repo_name,
             workers=config.PHASE3_CHUNK_WORKERS, errors=errors,
+            files_dir=repo_folder / "files",
         )
 
     logger.info("Created %d initial chunks from %d files", len(all_chunks), len(files_to_process))
@@ -423,6 +437,7 @@ def _create_chunks_concurrent(
     repo_name: str,
     workers: int = 4,
     errors: Optional[list[str]] = None,
+    files_dir: Optional[Path] = None,
 ) -> list[CodeChunk]:
     """
     Create CodeChunks for all parsed files concurrently.
@@ -441,7 +456,12 @@ def _create_chunks_concurrent(
     effective_workers = min(workers, len(parsed_files))
 
     def _chunk_one(pf: ParsedFile) -> list[CodeChunk]:
-        return chunker.create_chunks_from_file(pf, owner, repo_name)
+        source = None
+        if files_dir is not None and str(pf.language).lower() == "python":
+            path = files_dir / pf.file_path
+            if path.is_file():
+                source = path.read_text(encoding="utf-8", errors="replace")
+        return chunker.create_chunks_from_file(pf, owner, repo_name, source=source)
 
     with ThreadPoolExecutor(max_workers=effective_workers) as pool:
         future_to_pf = {pool.submit(_chunk_one, pf): pf for pf in parsed_files}
@@ -460,6 +480,7 @@ def _create_chunks_concurrent(
                 logger.error(msg)
                 errors.append(msg)
 
+    all_chunks.sort(key=lambda c: c.file_path)   # not completion order; stable, so each file keeps its own order
     return all_chunks
 
 

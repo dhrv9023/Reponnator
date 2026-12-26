@@ -21,7 +21,7 @@ Tier 2 — DiskCache (L2):
 
 Cache namespaces:
     "query"  — sha256(question + repo_key) → JSON-serialised RAGResponse
-    "llm"    — sha256(system + user)       → raw response string (str)
+    "llm"    — sha256(model + system + user) → raw response string (str)
     "embed"  — Delegated to EmbeddingCache (unchanged)
 
 Invalidation:
@@ -41,6 +41,9 @@ import time
 from collections import OrderedDict
 from dataclasses import asdict, dataclass
 from typing import Any, Optional
+
+from config import BM25_NAME_WEIGHT, BM25_REJOIN_DOUBLED_STEMS
+from rag.tokenization import TOKENIZER_VERSION
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +156,10 @@ class _L2Cache:
 # Cache key helpers
 # ---------------------------------------------------------------------------
 
+# Cached answers depend on what was retrieved: a tokenizer change must not serve the old ones.
+QUERY_NAMESPACE = f"query:v3:{TOKENIZER_VERSION}{'+rejoin' if BM25_REJOIN_DOUBLED_STEMS else ''}:{BM25_NAME_WEIGHT}"
+
+
 def _make_key(namespace: str, *parts: str) -> str:
     raw = namespace + "|" + "|".join(str(p) for p in parts)
     return hashlib.sha256(raw.encode()).hexdigest()
@@ -205,7 +212,7 @@ class CacheLayer:
             data = cache.get_query(q)
             if data: return RAGResponse(**data)
         """
-        key = _make_key("query", self._repo_key, question.lower().strip())
+        key = _make_key(QUERY_NAMESPACE, self._repo_key, question.lower().strip())
 
         # L1 first
         hit = self._l1.get(key, TTL_QUERY_S)
@@ -227,12 +234,12 @@ class CacheLayer:
 
     def set_query(self, question: str, response_dict: dict) -> None:
         """Cache a RAGResponse (as dict). Pass asdict(response) or response.__dict__."""
-        key = _make_key("query", self._repo_key, question.lower().strip())
+        key = _make_key(QUERY_NAMESPACE, self._repo_key, question.lower().strip())
         self._l1.set(key, response_dict)
         self._l2.set(key, response_dict, TTL_QUERY_S)
 
     def invalidate_query(self, question: str) -> None:
-        key = _make_key("query", self._repo_key, question.lower().strip())
+        key = _make_key(QUERY_NAMESPACE, self._repo_key, question.lower().strip())
         self._l1.delete(key)
         self._l2.delete(key)
 
@@ -240,9 +247,9 @@ class CacheLayer:
     # LLM response cache
     # ------------------------------------------------------------------
 
-    def get_llm(self, system_prompt: str, user_message: str) -> Optional[str]:
+    def get_llm(self, system_prompt: str, user_message: str, model: str = "") -> Optional[str]:
         """Return cached raw LLM response string or None."""
-        key = _make_key("llm", system_prompt[:500], user_message[:500])
+        key = _make_key("llm:v2", model, system_prompt, user_message)   # whole prompt: a 500-character prefix let a changed context or prompt reuse an old answer
 
         hit = self._l1.get(key, TTL_LLM_S)
         if hit is not None:
@@ -260,9 +267,9 @@ class CacheLayer:
         self._stats["llm_misses"] += 1
         return None
 
-    def set_llm(self, system_prompt: str, user_message: str, response: str) -> None:
+    def set_llm(self, system_prompt: str, user_message: str, response: str, model: str = "") -> None:
         """Cache an LLM response. Only cache deterministic responses (temp < 0.3)."""
-        key = _make_key("llm", system_prompt[:500], user_message[:500])
+        key = _make_key("llm:v2", model, system_prompt, user_message)   # whole prompt: a 500-character prefix let a changed context or prompt reuse an old answer
         self._l1.set(key, response)
         self._l2.set(key, response, TTL_LLM_S)
 

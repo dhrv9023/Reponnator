@@ -1,0 +1,7 @@
+Sat Dec 26 14:56:15 IST 2026
+Fixed before the first Gemini answer. Model gemini-helium, all 45 questions of held out 4, prompts byte for byte those saved from phi4-mini (round3/h7_phi), temperature 0, stop </answer>, no tools, default thinking.
+If the quota ends or the service cannot finish, ONE other Gemini model answers all 45 from the start; answers of two models are never mixed. Gemini answers are not repeated to get a better one; only failed requests are.
+Afterwards the unchanged pipeline of version 8 (guard, formatter) processes the saved answers. The final answer the user would see is graded, with the criteria of ANSWER_QUALITY_RESULTS.md section 8; the text before the guard is graded too.
+Both models' answers are graded in random order without the name. The published phi4-mini grades stay as they are; a different second grade is reported.
+Gemini is recommended as an option only if it has at least 5 more fully right final answers than phi4-mini and invents no more. The paired exact test is reported, whatever it says.
+Sat Dec 26 15:02:32 IST 2026 gemini-helium stopped by the free limit of 20 requests a day (6 answers saved, not graded). Switch as fixed above: gemini-3.5-flash-lite answers all 45. Chosen for speed and limit, before any of its answers was seen.

@@ -13,9 +13,8 @@ they hold no per-file state between calls to parse_file().
 
 from __future__ import annotations
 
-import platform as _platform
 import re
-import signal
+import time
 import warnings
 from abc import ABC, abstractmethod
 from typing import Optional
@@ -47,48 +46,6 @@ logger = get_logger(__name__)
 warnings.filterwarnings("ignore", category=FutureWarning, module="tree_sitter")
 
 
-def _timeout_handler(signum: int, frame: object) -> None:
-    """SIGALRM handler that raises TimeoutError for parse timeouts."""
-    raise TimeoutError("Tree-sitter parse timed out")
-
-
-# ---------------------------------------------------------------------------
-# Platform note: SIGALRM is POSIX-only (Linux, macOS). It is NOT available
-# on Windows (signal.SIGALRM does not exist there).
-#
-# Where this timeout is safe to use:
-#   parse_file() is called synchronously from parse_orchestrator.py's
-#   plain ``for`` loop (not from an asyncio coroutine). SIGALRM delivers
-#   to the main thread and correctly interrupts the synchronous tree-sitter
-#   C extension — this is the only context in which SIGALRM works reliably
-#   in Python.
-#
-# Where it would NOT be safe (do not call parse_file() from):
-#   - An ``async def`` task running directly in the asyncio event loop.
-#     Signals fire on the main thread; asyncio tasks are cooperative and
-#     never get interrupted. Use asyncio.wait_for() + run_in_executor() in
-#     that scenario.
-#   - A Windows deployment — signal.SIGALRM is absent; the ``use_timeout``
-#     guard below makes this a visible logged warning rather than a silent
-#     AttributeError or no-op.
-# ---------------------------------------------------------------------------
-
-def _warn_timeout_unavailable_once() -> None:
-    """Emit a one-time RuntimeWarning when SIGALRM is unavailable (Windows)."""
-    warnings.warn(
-        "parse_file() timeout is DISABLED on this platform "
-        f"({_platform.system()}). Files with malformed or adversarially-crafted "
-        "syntax may hang the parse step indefinitely. "
-        "Run on Linux/macOS for timeout protection, or use "
-        "asyncio.wait_for(loop.run_in_executor(None, parser.parse_file, path), "
-        "timeout=MAX_FILE_PARSE_TIMEOUT_SECONDS) in an async context.",
-        RuntimeWarning,
-        stacklevel=4,
-    )
-
-_timeout_unavailable_warned: bool = False  # module-level one-time-warning guard
-
-
 class BaseParser(ABC):
     """
     Abstract base class for all CodeAutopsy language parsers.
@@ -111,6 +68,7 @@ class BaseParser(ABC):
     def __init__(self) -> None:
         self._parser = None
         self._language = None
+        self._queries: dict[str, object] = {}      # compiling a query costs far more than running it on one function
 
     def _ensure_parser(self) -> None:
         """Lazily initialise the tree-sitter parser on first use."""
@@ -290,45 +248,21 @@ class BaseParser(ABC):
             )
 
         # ------------------------------------------------------------------
-        # Tree-sitter parse with SIGALRM timeout (POSIX only).
-        # See the module-level comment above _warn_timeout_unavailable_once()
-        # for the full explanation of when this is and is not safe.
+        # Tree-sitter parse with its own timeout. It works in any thread and on
+        # any platform; SIGALRM only works in the main thread, and the server
+        # parses in a worker thread.
         # ------------------------------------------------------------------
         tree = None
+        started = time.perf_counter()
         try:
-            use_timeout = hasattr(signal, "SIGALRM")
-            if not use_timeout:
-                # Emit a one-time visible warning on non-POSIX platforms (Windows).
-                global _timeout_unavailable_warned
-                if not _timeout_unavailable_warned:
-                    _timeout_unavailable_warned = True
-                    _warn_timeout_unavailable_once()
-            if use_timeout:
-                signal.signal(signal.SIGALRM, _timeout_handler)
-                signal.alarm(MAX_FILE_PARSE_TIMEOUT_SECONDS)
-            try:
-                tree = self._parser.parse(source_bytes)
-            finally:
-                if use_timeout:
-                    signal.alarm(0)  # cancel alarm
-        except TimeoutError:
-            msg = (
-                f"Parse timeout ({MAX_FILE_PARSE_TIMEOUT_SECONDS}s) "
-                f"for {file_path!r}."
-            )
-            logger.warning(msg)
-            parse_errors.append(msg)
-            return ParsedFile(
-                file_path=file_path,
-                language=self.language_label,
-                sha="",
-                size_bytes=len(source_bytes),
-                total_lines=total_lines,
-                parse_errors=parse_errors,
-                parse_success=False,
-            )
+            self._parser.set_timeout_micros(int(MAX_FILE_PARSE_TIMEOUT_SECONDS * 1_000_000))
+            tree = self._parser.parse(source_bytes)
         except Exception as exc:
-            msg = f"tree-sitter parse failed for {file_path!r}: {exc}"
+            self._parser.reset()      # otherwise the next file continues this unfinished parse
+            if isinstance(exc, ValueError) and time.perf_counter() - started >= MAX_FILE_PARSE_TIMEOUT_SECONDS:
+                msg = f"Parse timeout ({MAX_FILE_PARSE_TIMEOUT_SECONDS}s) for {file_path!r}."
+            else:
+                msg = f"tree-sitter parse failed for {file_path!r}: {exc}"
             logger.error(msg)
             parse_errors.append(msg)
             return ParsedFile(
@@ -579,7 +513,9 @@ class BaseParser(ABC):
             List of ``(Node, capture_name)`` tuples or ``[]`` on failure.
         """
         try:
-            q = self._language.query(query_string)
+            q = self._queries.get(query_string)
+            if q is None:
+                q = self._queries[query_string] = self._language.query(query_string)
             return q.captures(root_node)
         except Exception as exc:
             logger.debug("Query failed: %s — %s", query_string[:60], exc)

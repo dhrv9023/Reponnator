@@ -8,7 +8,7 @@ export const phase5: Page = {
   status: 'implemented',
   summary: 'Story ab facts se banti hai: code facts banata hai, model unse chhote claims likhta hai, har claim do checks se guzarta hai, aur har claim click karke exact commit ki line tak jaata hai.',
   requires: ['phase-3', 'phase-4'],
-  syncedWith: '2026-12-18',
+  syncedWith: '2026-12-20',
   blocks: [
     // ───────────────────────────── A ─────────────────────────────
     h2('A. Story ko dobara kyun banaya', 'intro'),
@@ -75,6 +75,15 @@ export const phase5: Page = {
       ['`api/routers/story.py`', 'POST job, GET envelope'],
       ['`architecture/api_links.py`', 'frontend request → backend route (`calls_api`)'],
       ['`tests/conftest.py`', 'temporary data root + audit hook'],
+    ),
+
+    h3('Claim-level citations aur provenance'),
+    p('**Provenance** matlab "ye baat aayi kahan se". Chain: claim → fact IDs → reference (file, line, commit, ya analysis total) → architecture node ya relationship → source code. Model sirf pehli kadi likhta hai; baaki sab code banata aur check karta hai. Component/symbol ID blueprint mein hona chahiye, aur node/edge link us view mein sach mein draw hona chahiye (`validate.check_links`), warna link hata diya jaata hai.'),
+    table(['Claim (misleading README fixture)', 'Result'],
+      ['"The code stores its entries in PostgreSQL."', 'Reject: PostgreSQL kisi cited fact mein nahi'],
+      ['"The code caches balances in Redis."', 'Reject: Redis kisi cited fact mein nahi'],
+      ['"Ledger is deployed on Kubernetes." (observed)', 'Reject: documentation ko observation bataya'],
+      ['"The sqlite3 client ... encrypts every entry."', '**Bach gaya** jab verifier sab kuch accept kare. Sirf semantic check (Layer B) ise pakad sakta hai'],
     ),
 
     // ───────────────────────────── D ─────────────────────────────
@@ -166,15 +175,14 @@ sys.addaudithook(_guard)          # os.remove, rename, rmtree, sqlite3.connect b
 
     // ───────────────────────────── G ─────────────────────────────
     h2('G. Real results', 'testing'),
-    p('Command (codeautopsy/ se): `venv/Scripts/python.exe -m pytest tests --ignore tests/test_phase3.py -k "not TestRAGPipelineIntegration"`'),
-    table(['Kya', 'Result (2026-12-18)'],
-      ['Poori safe suite', '**775 passed, 4 deselected (live RAG), 0 failed**'],
-      ['test_phase5_story.py', '59 passed'],
-      ['test_phase5_links.py (module instance + api links)', '25 passed'],
-      ['test_isolation.py', '12 passed; asli data par likhne ki koshish: 0 (har run ke baad fingerprint same)'],
-      ['test_phase3.py (purani, ab copy par)', '26 passed (offline embeddings)'],
-      ['Story browser checks', 'RESULT_BROWSER'],
+    p('Command (repository root se): `codeautopsy/venv/Scripts/python.exe -m pytest`'),
+    table(['Kya', 'Result (2026-12-20)'],
+      ['Poori suite', '**893 passed, 0 skipped, 0 failed**'],
+      ['Scripted evaluation (7 labelled fixtures)', 'fact aur component labels 7/7 sahi; Layer A 63/63 expected; koi section khaali nahi'],
+      ['Failure cases (provider error, galat JSON, timeout)', 'har fixture par facts-only page, 0 model claims, error record hua'],
+      ['Browser checks (dev aur production build)', 'sab pass: deep link, Back/Forward, refresh, claim → relationship → source'],
     ),
+    p('Ye sab fake model ke saath hai. Isse pipeline ke rules saabit hote hain, kisi real model ki quality nahi. Ek real bug evaluation ne pakda: library jaisi repo mein Journey section khaali aata tha.'),
     h3('Request flow (Part 3), same files par'),
     table(['Metric', 'Pehle', 'Baad'],
       ['Routes jo kisi system tak pahunchte (is repo)', '1 / 21', '**8 / 21**'],
@@ -183,7 +191,8 @@ sys.addaudithook(_guard)          # os.remove, rename, rmtree, sqlite3.connect b
       ['Frontend requests linked to routes', '0', '12 (0 ambiguous, 0 unmatched), inferred'],
     ),
     p('Baaki 13 routes JSON files padhte-likhte hain; evidence layer file I/O ko model nahi karta, isliye unka "system" nahi dikhta — story ye khud kehti hai.'),
-    h3('Story evaluation (6 labelled fixtures + is repo ki copy, Gemini 2.5 Flash, prompt 5.1)'),
+    h3('Purana live run (2026-12-18, Gemini 2.5 Flash, prompt 5.1)'),
+    callout('warn', 'Historical', 'Ye run fact rules version 1 par hua tha (ab 2) aur dobara nahi chalaya gaya. Current code ke liye real Gemini ya Groq generation **validated nahi** hai.'),
     table(['Metric', 'Result'],
       ['Fact labels (discrepancies, data stores, services, route reach, API links)', '6 / 6 fixtures sahi (scripted, deterministic)'],
       ['Layer A, adversarial + good claims (scripted)', '54 / 54 expected verdict'],
@@ -229,7 +238,7 @@ sys.addaudithook(_guard)          # os.remove, rename, rmtree, sqlite3.connect b
       { level: 'follow-up', q: 'Model har section mein wahi claim dohrata hai. Kya kiya?', a: 'Layer A duplicate reject karta hai, aur required content assembly fill karta hai. Prompt kehta hai repeat mat karo, par rule hi guarantee hai.' },
       { level: 'follow-up', q: 'Model ne claim type "gap" bhej diya. Reject ya map?', a: 'Pehle reject hota tha (self repo par 7 achhe claims gaye). Ab prompt mein saaf likha, aur Layer A deterministic map karta hai (gap → not_established, discrepancy → observed); uske baad bhi C3 rule lagta hai.' },
       { level: 'follow-up', q: 'Story mein insight kam hai, sirf facts ka paraphrase. Bura nahi?', a: 'Sach hai: reviewed sample mein zyaadatar claims ek fact ka paraphrase the, inference lagbhag nahi. Ye trade-off maine jaan-boojh kar liya — galat insight se sahi paraphrase behtar. Agla kadam: zyaada facts jodna (e.g. module responsibilities), na ki model ko khula chhodna.' },
-      { level: 'follow-up', q: 'Production mein le jaane se pehle?', a: 'Do purane blockers: bina auth wala `DELETE /api/repos/{key}` aur browser bundle mein Groq key. Phir story job par rate limit, aur verifier ke liye bada human-labelled set.' },
+      { level: 'follow-up', q: 'Production mein le jaane se pehle?', a: 'Poori API par authentication aur per-user rate limit (abhi sirf delete par token hai), independent security review, real provider ke saath dobara evaluation, aur ek bada human-labelled verifier set.' },
     ),
     h3('What NOT to claim'),
     ul(

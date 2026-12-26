@@ -45,7 +45,7 @@ export const futurePages: Page[] = [
   planned({
     slug: 'phase-6', nav: 'Phase 6 · RAG integration', title: 'Phase 6 — RAG Integration',
     summary: 'Blueprint se component/symbol/flow retrieval, graph expansion aur line-level citations.', requires: ['phase-3'],
-    problem: ['Graph expansion Phase 0 se pehle khaali graph par chal raha tha; quality asar unmeasured.', 'Do retrievers (`retriever.py`, `hybrid_retriever.py`) mein duplicated BM25/graph logic.', 'Citations file-level; line ranges ka verification nahi.', 'Faithfulness guard NEUTRAL (>0.6) ko bhi "supported" maanta hai.'],
+    problem: ['Graph expansion Phase 0 se pehle khaali graph par chal raha tha; quality asar unmeasured.', 'Do retrievers (`retriever.py`, `hybrid_retriever.py`) mein duplicated BM25/graph logic.', 'Citations file-level; line ranges ka verification nahi.', 'Faithfulness guard sirf ek chhote set (39 sentences) par naapa gaya hai.'],
     objective: 'Architecture-specific questions ko component/flow-level evidence se answer karna, precise citations ke saath.',
     approach: ['Blueprint se component/flow chunks index karna', 'Symbol retrieval stable symbol IDs se', 'Citation = file + line range; verify against source', 'Faithfulness thresholds ko evaluation se tune karna'],
     prerequisites: ['Phase 3', 'Phase 7 ka retrieval benchmark (measure before/after)'],

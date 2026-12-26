@@ -4,12 +4,14 @@ tests/conftest.py — every test runs against throwaway data, and cannot touch t
 1. Before anything imports ``config``, CODEAUTOPSY_DATA_ROOT is pointed at a new temporary folder.  Repositories, the job
    database, ChromaDB and the embedding cache all derive from it (see config.DATA_ROOT).
 2. A Python audit hook refuses, *before it happens*, any write, rename, delete, directory change or SQLite connection inside
-   the real data folder (config.REAL_DATA_ROOT).  The refused operation raises PermissionError; reading stays allowed,
-   because a few tests compare against the stored itsdangerous analysis.
+   the real data folder (config.REAL_DATA_ROOT).  The refused operation raises PermissionError; reading stays allowed.
 3. A refused write fails the session even if the code under test swallowed the exception.
-4. The temporary folder is removed afterwards.
+4. ChromaDB writes through native code, which audit hooks cannot see, so opening a store there is refused separately.
+5. The answer cache is moved into the temporary folder, and the LLM API keys are blanked so a developer's ``.env``
+   (``load_dotenv`` never overrides an existing variable) cannot turn a test into a live, billed call.
+6. The temporary folder is removed afterwards.
 
-Tests that need the stored itsdangerous data copy it with ``real_repo_copy`` instead of using it in place.
+No test reads an ingested repository: ``itsdangerous_repo`` builds one from a snapshot kept in tests/fixtures.
 """
 
 import os
@@ -24,10 +26,16 @@ if "config" in sys.modules:
     raise RuntimeError("config was imported before tests/conftest.py could isolate the data folder")
 os.environ["CODEAUTOPSY_DATA_ROOT"] = str(_TEST_ROOT)
 os.environ.setdefault("CODEAUTOPSY_TESTING", "1")
+os.environ["CACHE_DIR"] = str(_TEST_ROOT / "cache")
+os.environ["ALLOWED_HOSTS"] = "localhost,127.0.0.1,[::1],testserver"      # the name Starlette's TestClient sends
+for _key in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GROQ_API_KEY"):
+    os.environ[_key] = ""
 
 sys.path.insert(0, str(Path(__file__).parent.parent.resolve()))
 
 import pytest  # noqa: E402
+
+collect_ignore = ["fixtures"]          # vendored repository snapshots are input data, not tests of this project
 
 BLOCKED: list[str] = []
 #: Folders nothing may write to.  The real data folder, plus decoys that tests/test_isolation.py adds to prove the guard
@@ -73,7 +81,20 @@ def _guard(event: str, args: tuple) -> None:
 
 sys.addaudithook(_guard)
 
+from chunking import vector_store as _vector_store  # noqa: E402
 from utils.tls import use_system_trust_store  # noqa: E402
+
+_open_chroma = _vector_store._get_or_create_chroma_client
+
+
+def _guarded_chroma(db_path: str):
+    if is_real_data(db_path):
+        BLOCKED.append(f"chromadb.open {db_path}")
+        raise PermissionError(f"test isolation: opening a vector store on a protected folder was refused: {db_path}")
+    return _open_chroma(db_path)
+
+
+_vector_store._get_or_create_chroma_client = _guarded_chroma
 
 # Same TLS setup as main.py / api/main.py, so model downloads work behind
 # HTTPS-inspecting antivirus or proxies.
@@ -81,20 +102,13 @@ use_system_trust_store()
 
 
 @pytest.fixture
-def real_repo_copy(tmp_path):
-    """``real_repo_copy(key)`` copies the stored analysis of a real repository into the temporary data folder (read only on the original)."""
+def itsdangerous_repo():
+    """pallets/itsdangerous, freshly written into the temporary data folder from the snapshot in tests/fixtures."""
     import config
+    from tests.itsdangerous_fixture import make_itsdangerous
 
-    def copy(key: str) -> Path:
-        source = config.REAL_DATA_ROOT / "repos" / key
-        if not (source / "manifest.json").exists():
-            pytest.skip(f"{key} has not been ingested on this machine")
-        target = config.DATA_DIR / key
-        if target.exists():
-            shutil.rmtree(target)
-        shutil.copytree(source, target, ignore=shutil.ignore_patterns("fetch.log", "conversations"))
-        return target
-    return copy
+    shutil.rmtree(config.DATA_DIR / "pallets__itsdangerous", ignore_errors=True)
+    return make_itsdangerous(config.DATA_DIR)
 
 
 def pytest_sessionfinish(session, exitstatus):

@@ -5,14 +5,29 @@ services:
       dockerfile: Dockerfile
     container_name: codeautopsy-backend
     env_file:
-      - ./codeautopsy/.env
+      - path: ./codeautopsy/.env
+        required: false             # without it: Ollama on the host, and GitHub's limit for anonymous requests
+    environment:
+      # Ollama runs on the host, not in a container; Linux needs it to listen on the Docker bridge (OLLAMA_HOST)
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./codeautopsy/data:/app/data
+    # the image has Python and no curl; the first start loads the embedding model, so failures count only after two minutes.
+    # any answer below 500 counts: with ALLOWED_HOSTS set, a request from inside gets 400
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import http.client as h; c = h.HTTPConnection('127.0.0.1', 8000, timeout=8); c.request('GET', '/api/health'); exit(c.getresponse().status >= 500)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+      start_interval: 3s
     restart: always
     # Exposing the backend port is optional if we only route through Nginx,
     # but helpful for debugging or direct API access.
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"   # loopback only: the API has no authentication (docs/SECURITY.md)
 
   frontend:
     build:
@@ -20,7 +35,13 @@ services:
       dockerfile: Dockerfile
     container_name: codeautopsy-frontend
     ports:
-      - "80:80"
+      - "127.0.0.1:80:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy  # the page never opens on an API that is still starting
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     restart: always

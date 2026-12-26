@@ -11,6 +11,7 @@ from fastapi import APIRouter, BackgroundTasks, status
 from api.models import ChunkRequest, JobResponse, ChunkResponse
 from api.services import job_manager
 from api.middleware import RepoNotFoundError, PhaseNotCompleteError, JobAlreadyRunningError
+from api.repo_paths import repo_folder
 
 import sys
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
@@ -27,13 +28,13 @@ async def run_chunk_job(job_id: str, repo_key: str, force: bool):
         await job_manager.start_job(job_id)
         await job_manager.update_progress(job_id, 10, "Starting chunking")
         
-        repo_folder = DATA_DIR / repo_key
+        folder = DATA_DIR / repo_key      # validated by the endpoint that queued this job
         
         # Run chunking
         # Blocking work runs in a thread so the event loop keeps serving job polls.
         manifest = await asyncio.to_thread(
             chunk_orchestrator.chunk_and_embed_repository,
-            repo_folder=repo_folder,
+            repo_folder=folder,
             force_rechunk=force,
         )
         
@@ -50,19 +51,15 @@ async def run_chunk_job(job_id: str, repo_key: str, force: bool):
 @router.post("", response_model=JobResponse, status_code=status.HTTP_202_ACCEPTED)
 async def chunk_repo(request: ChunkRequest, background_tasks: BackgroundTasks):
     """Trigger Phase 3 - Chunk and embed a repository."""
-    repo_folder = DATA_DIR / request.repo_key
+    folder = repo_folder(request.repo_key, DATA_DIR)
     
     # Check Phase 2 complete
-    if not (repo_folder / PARSED_DIR_NAME / PARSE_MANIFEST_FILENAME).exists():
+    if not (folder / PARSED_DIR_NAME / PARSE_MANIFEST_FILENAME).exists():
         raise PhaseNotCompleteError("chunk", "parse")
     
-    # Check if already running
-    existing_job = await job_manager.check_running_job("chunk", request.repo_key)
-    if existing_job:
-        raise JobAlreadyRunningError("chunk", request.repo_key, existing_job)
-    
-    # Create job
-    job_id = await job_manager.create_job("chunk", request.repo_key)
+    job_id, is_new = await job_manager.claim_job("chunk", request.repo_key)
+    if not is_new:
+        raise JobAlreadyRunningError("chunk", request.repo_key, job_id)
     
     # Start background task
     background_tasks.add_task(run_chunk_job, job_id, request.repo_key, request.force)
@@ -73,8 +70,8 @@ async def chunk_repo(request: ChunkRequest, background_tasks: BackgroundTasks):
 @router.get("/{repo_key}", response_model=ChunkResponse)
 async def get_chunk_output(repo_key: str):
     """Get Phase 3 chunk output."""
-    repo_folder = DATA_DIR / repo_key
-    manifest_path = repo_folder / "chunks" / "chunk_manifest.json"
+    folder = repo_folder(repo_key, DATA_DIR)
+    manifest_path = folder / "chunks" / "chunk_manifest.json"
     
     if not manifest_path.exists():
         raise PhaseNotCompleteError("chunk", "chunk")

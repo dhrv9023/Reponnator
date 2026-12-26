@@ -483,7 +483,7 @@ class TestJsonSerialization:
 
 
 # ===========================================================================
-# Integration Tests (require internet + Phase 1 data)
+# Integration Tests (real pipeline over a vendored repository)
 # ===========================================================================
 
 @pytest.mark.integration
@@ -491,18 +491,18 @@ class TestFullPipelineIntegration:
     """
     Integration tests that exercise the full Phase 2 pipeline on real data.
 
-    These require Phase 1 to have been run for pallets/itsdangerous.
+    The repository is built from the snapshot in tests/fixtures.
     Run with:  pytest tests/test_phase2.py -v -m integration
 
-    They work on a temporary copy: parsing rewrites ``parsed/``, which must not happen to real data.
+    It lives in the temporary data folder.
     """
 
     @pytest.fixture
-    def repo_copy(self, real_repo_copy):
-        return real_repo_copy("pallets__itsdangerous")
+    def repo_copy(self, itsdangerous_repo):
+        return itsdangerous_repo
 
     def test_parse_produces_manifest(self, repo_copy):
-        """If pallets/itsdangerous is already fetched, parse it."""
+        """Parse the whole repository."""
         from parsing.parse_orchestrator import parse_repository
 
         folder = repo_copy

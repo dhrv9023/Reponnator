@@ -144,6 +144,17 @@ class _Sheet:
     def cmp_ref(self, cid: str, label: str) -> ViewRef:
         return ViewRef(view="components", node=cid, expanded=self.ix.chain(cid)[:-1] if cid in self.ix.components else [], label=label)
 
+    def edge_ref(self, src: str, dst: str) -> ViewRef:
+        """The inferred request relationship between two components; the source component if the view does not draw it."""
+        from architecture import build_view
+
+        expanded = list(dict.fromkeys([*self.ix.chain(src)[:-1], *self.ix.chain(dst)[:-1]]))
+        view = build_view(self.ix, "components", expanded or None)
+        edge = next((e for e in view.edges if "calls_api" in e.types and (e.source, e.target) == (src, dst)), None)
+        if edge is None:
+            return self.cmp_ref(src, self.ix.components[src].path)
+        return ViewRef(view="components", edge=edge.id, expanded=expanded, label=f"{self.ix.components[src].path} → {self.ix.components[dst].path}")
+
     def ctx_ref(self, eid: str, label: str) -> ViewRef:
         if self._sat is None:
             from architecture.support import SATELLITE_LIMIT, Canvas, Satellites
@@ -156,7 +167,7 @@ class _Sheet:
 
     # --- facts -------------------------------------------------------------------------------------------------------------
     def add(self, kind: str, topic: str, sections: list[str], text: str, refs: list[Optional[str]], terms: Iterable[str] = (), entities: Iterable[str] = (),
-            views: Iterable[ViewRef] = (), basis: str = "established") -> Optional[str]:
+            views: Iterable[ViewRef] = (), basis: str = "established", counts: Optional[dict] = None, names: Optional[dict] = None) -> Optional[str]:
         refs = [r for r in dict.fromkeys(refs) if r]
         if not refs:
             return None
@@ -165,7 +176,8 @@ class _Sheet:
             text = "T" + text[1:]
         found_terms = tech.mentions(text) | set(terms)
         self.facts.append(Fact(id=fid, kind=kind, basis=basis if kind == "observed" else "none" if kind == "gap" else "established", topic=topic, sections=sections,
-                               text=redact_text(text), terms=sorted(found_terms), references=refs, entities=list(dict.fromkeys(entities)), views=list(views)))
+                               text=redact_text(text), terms=sorted(found_terms), references=refs, entities=list(dict.fromkeys(entities)), views=list(views),
+                               counts=dict(counts or {}), names={k: list(v) for k, v in (names or {}).items()}))
         return fid
 
 
@@ -321,7 +333,8 @@ def build_fact_sheet(folder: Path, ix: Index, api_matching=None) -> FactSheet:
     langs = sorted(bp.inventory.languages.items(), key=lambda kv: (-kv[1], kv[0]))
     if langs:
         s.add("observed", "blueprint.languages", ["blueprint"], f"The analysis ingested {comp.files.get('source', sum(v for _, v in langs))} source files: " + _join([f"{n} {l}" for l, n in langs]) + ".",
-              [s.an("inventory", "Ingested files by language", {"languages": dict(langs), "files": comp.files})], terms=[l for l, _ in langs])
+              [s.an("inventory", "Ingested files by language", {"languages": dict(langs), "files": comp.files})], terms=[l for l, _ in langs],
+              counts={"files_total": int(comp.files.get('source', sum(v for _, v in langs))), **{f"lang:{l}": int(n) for l, n in langs}})
     roots = [c for c in bp.components if c.boundary in ("project",) or (c.parent_id and ix.components[c.parent_id].boundary == "repository_root" and c.boundary != "directory")]
     if not roots:
         roots = [c for c in bp.components if c.parent_id is None]
@@ -346,7 +359,7 @@ def build_fact_sheet(folder: Path, ix: Index, api_matching=None) -> FactSheet:
             refs = s.evs([e for l in matching.links if (ix.files.get(l.source_file) and ix.files[l.source_file].component_id, ix.entries[l.entry].component_id) == (src, dst) for e in l.evidence], limit=8)
             s.add("observed", "blueprint.api_links", ["blueprint", "journey"], f"{_plural(n, 'HTTP request')} in {_where(ix, src)} {'matches exactly one route' if n == 1 else 'match exactly one route each'} in {_where(ix, dst)} by method and path. "
                   "This link is inferred: the code names an address but cannot show which server answers there.", refs, basis="inferred", entities=[src, dst],
-                  views=[ViewRef(view="context", node=None, label="Context view")])
+                  views=[s.edge_ref(src, dst)] if a and b and src != dst else [ViewRef(view="context", node=None, label="Context view")])
     if matching.ambiguous or matching.unmatched:
         ids = [r for r, _ in matching.ambiguous] + list(matching.unmatched)
         s.add("gap", "blueprint.api_unlinked", ["journey", "weak_points"], f"{_plural(len(matching.ambiguous), 'internal HTTP request')} fit several routes and {_plural(len(matching.unmatched), 'request')} fit none; they are not linked to any route.",
@@ -380,7 +393,8 @@ def build_fact_sheet(folder: Path, ix: Index, api_matching=None) -> FactSheet:
                                                                                                     "none": [label_of(e) for e, _ in none]})
         s.add("observed", "journey.coverage", ["journey", "verdict"],
               f"Of {_plural(len(routes), 'verified HTTP route')}, {len(est)} reach a data store, queue or outside service through established calls only, {len(inf)} more reach one only through at least one inferred call, "
-              f"and {len(none)} reach none in the static call graph.", [an, *s.evs([e.evidence_ids[0] for e in routes], limit=4)], views=[ViewRef(view="flow", label="Request flow")])
+              f"and {len(none)} reach none in the static call graph.", [an, *s.evs([e.evidence_ids[0] for e in routes], limit=4)], views=[ViewRef(view="flow", label="Request flow")],
+              counts={"routes_total": len(routes), "routes_established": len(est), "routes_inferred": len(inf), "routes_none": len(none), "routes_established_or_inferred": len(est) + len(inf)})
         if none and not unresolved_total:
             s.add("gap", "journey.stops", ["journey", "weak_points"],
                   ("The route that reaches no system" if len(none) == 1 else f"The {len(none)} routes that reach no system") + (" calls" if len(none) == 1 else " call") + " no data store, queue or outside service in the static call graph, and the functions reached hold no unresolved call. "
@@ -400,7 +414,7 @@ def build_fact_sheet(folder: Path, ix: Index, api_matching=None) -> FactSheet:
             names = [_entity_name(ix, t) for t in sorted(systems)]
             s.add("observed", "journey.example", ["journey"], f"Route {label_of(e)} ({e.file}) reaches {_join(names)} only through at least one inferred call.", s.evs([*e.evidence_ids[:1], *[i for t in sorted(systems) for i in systems[t][:1]]]),
                   terms=names, entities=[e.id, *systems], views=[ViewRef(view="flow", entry=e.id, node=f"entry:{e.id}", label=label_of(e))], basis="inferred")
-    elif app_entries:
+    else:                                   # also a repository with no entry points at all: say so
         s.add("gap", "journey.no_routes", ["journey"], "No verified HTTP route was found in application code, so no request journey can be traced from an HTTP endpoint.",
               [s.an("entities", "Entity totals", comp.entities)])
     for ch in sorted(bp.channels, key=lambda c: c.id)[:4]:
@@ -418,7 +432,7 @@ def build_fact_sheet(folder: Path, ix: Index, api_matching=None) -> FactSheet:
         s.add("observed", "characters.data_store", ["characters", "choices"], lead + "." +
               (f" {_plural(d.unidentified_connections, 'connection')} decide the engine at run time." if d.unidentified_connections else ""),
               s.evs([*d.usage.operation, *d.usage.initialized, *d.usage.declared, *d.usage.definition]), terms=[d.client, *d.databases], entities=[d.id, d.component_id],
-              views=[s.ctx_ref(d.id, d.client)])
+              views=[s.ctx_ref(d.id, d.client)], names={"used": [d.client, *d.databases]} if d.usage_level != "declared" else {"declared_only": [d.client]})
     for sv in sorted(bp.external_services, key=lambda x: x.id):
         kind = {"external": "an outside service", "internal": "an address inside the system", "unknown": "a service whose host is not known"}[sv.scope]
         s.add("observed", "characters.service", ["characters", "choices"],
@@ -427,7 +441,8 @@ def build_fact_sheet(folder: Path, ix: Index, api_matching=None) -> FactSheet:
               entities=[sv.id], views=[s.ctx_ref(sv.id, sv.host or sv.name)])
     for b in sorted(bp.brokers, key=lambda x: x.id):
         s.add("observed", "characters.broker", ["characters", "choices"], f"Messaging client {b.client}" + (f" on {_join(b.systems)}" if b.systems else " (broker system not established)") + f", usage level {b.usage_level}.",
-              s.evs([*b.usage.operation, *b.usage.initialized, *b.usage.declared, *b.usage.definition]), terms=[b.client, *b.systems], entities=[b.id], views=[s.ctx_ref(b.id, b.client)])
+              s.evs([*b.usage.operation, *b.usage.initialized, *b.usage.declared, *b.usage.definition]), terms=[b.client, *b.systems], entities=[b.id], views=[s.ctx_ref(b.id, b.client)],
+              names={"used": [] if b.usage_level == "declared" else [b.client, *b.systems]})
     if not (bp.data_stores or bp.external_services or bp.brokers):
         s.add("observed", "characters.none", ["characters"], "The analysis found no database client, HTTP client call or messaging client in application code.",
               [s.an("findings", "Phase 2 finding totals", comp.findings)])
@@ -446,8 +461,12 @@ def build_fact_sheet(folder: Path, ix: Index, api_matching=None) -> FactSheet:
     if deps:
         lv = Counter(d.usage_level for d in deps)
         unused = sorted(d.name for d in deps if d.usage_level == "declared")
-        s.add("observed", "choices.dependencies", ["choices", "weak_points"], f"Manifests declare {_plural(len(deps), 'dependency', 'dependencies')}: " + _join([f"{n} {k}" for k, n in sorted(lv.items())]) + "." +
-              (f" Declared but never imported: {_join(unused, 8)}." if unused else ""), s.evs([i for d in deps for i in d.evidence_ids[:1]], limit=8), terms=unused[:8])
+        label = {"declared": "declared but never imported", "imported": "imported", "initialized": "initialized", "operation": "used in operations"}
+        s.add("observed", "choices.dependencies", ["choices", "weak_points"], f"Manifests declare {_plural(len(deps), 'dependency', 'dependencies')}: " + _join([f"{n} {label.get(k, k)}" for k, n in sorted(lv.items())]) + "." +
+              (f" Declared but never imported: {_join(unused, 8)}." if unused else ""), s.evs([i for d in deps for i in d.evidence_ids[:1]], limit=8), terms=unused[:8],
+              counts={"deps_total": len(deps), "deps_declared_only": lv.get("declared", 0), "deps_imported": lv.get("imported", 0), "deps_initialized": lv.get("initialized", 0),
+                      "deps_operation": lv.get("operation", 0), "deps_imported_or_more": sum(n for k, n in lv.items() if k != "declared")},
+              names={"declared_only": unused, "used": sorted(d.name for d in deps if d.usage_level != "declared")})
 
     seen = tech.observed(bp)
     named: dict[str, list[tuple[str, str, int]]] = {}
@@ -487,7 +506,8 @@ def build_fact_sheet(folder: Path, ix: Index, api_matching=None) -> FactSheet:
         s.add("gap", "weak.calls", ["weak_points", "verdict"],
               f"Of {_plural(calls['considered'], 'call')} in the code, {calls.get('established', 0)} {'was' if calls.get('established', 0) == 1 else 'were'} resolved with established evidence, {calls.get('inferred', 0)} by inference and {calls.get('unresolved', 0)} stayed unresolved" +
               (" (" + ", ".join(f"{_REASONS.get(k, k.replace('_', ' '))}: {v}" for k, v in by[:3]) + ")" if by else "") + ". Unresolved calls are not drawn as relationships.",
-              [s.an("calls", "Call resolution totals", calls)])
+              [s.an("calls", "Call resolution totals", calls)],
+              counts={"calls_total": int(calls["considered"]), "calls_established": int(calls.get("established", 0)), "calls_inferred": int(calls.get("inferred", 0)), "calls_unresolved": int(calls.get("unresolved", 0))})
     for k, u in enumerate(bp.unknowns[:6], 1):
         s.add("gap", "weak.unknown", ["weak_points"], f"Not established ({u.kind.replace('_', ' ')}): {u.subject} — {u.detail}.", [*s.evs(u.evidence_ids), s.an(f"unknown_{k}", "Blueprint unknown", u.model_dump())])
     if comp.status == "partial":

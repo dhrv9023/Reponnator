@@ -9,8 +9,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy and install python dependencies
+# the CPU build of torch first, as in docs/DEVELOPMENT_GUIDE.md: otherwise pip installs a newer one with several GB of CUDA libraries
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir torch==2.3.0 --index-url https://download.pytorch.org/whl/cpu \
+    && pip install --no-cache-dir -r requirements.txt
+
+# the embedding and checking models are downloaded on first use; keep them in the data volume
+ENV HF_HOME=/app/data/huggingface CACHE_DIR=/app/data/cache
 
 # Copy the rest of the backend files
 COPY . .
