@@ -29,7 +29,7 @@ question ─ rewritten if it is a follow-up ─ keyword + vector search ─ lang
 | Sources | built by code, not by the model | a source cannot be invented |
 | Check | literal comparison and a small entailment model | warns about statements it cannot confirm |
 
-Backend: Python 3.12, FastAPI. Frontend: React 18, TypeScript, Vite. **The full explanation** of every part is in the [complete guide](docs/COMPLETE_GUIDE.md). The same text is a small website: open `docs/site/index.html` in a browser.
+Backend: Python 3.12, FastAPI. Frontend: React 18, TypeScript, Vite. **The full explanation** of every part is in the [complete guide](docs/COMPLETE_GUIDE.md). For a first explanation without technical words read [Explain it](docs/EXPLAIN_IT.md); how it came about is in [the full story](docs/THE_FULL_STORY.md). All of it is also a small website: open `docs/site/index.html` in a browser.
 
 ## How good are the answers?
 

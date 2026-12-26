@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CodeAutopsy: the complete guide</title>
-<meta name="description" content="How CodeAutopsy is built and how each part works: architecture, techniques, features, results and limits.">
+<meta name="description" content="CodeAutopsy explained from the first sentence to the last file: how to present it, how each part works, how it came about, and where it fails.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23d9ead7'/%3E%3Cpath d='M3 5h10M3 8h7M3 11h9' stroke='%2316302b' stroke-width='1.6'/%3E%3Cellipse cx='7' cy='8' rx='6' ry='2.4' fill='none' stroke='%23c4372b'/%3E%3C/svg%3E">
-<!-- Made by build.py from COMPLETE_GUIDE.md. Edit the guide or template.html, not index.html. -->
+<!-- Made by build.py from EXPLAIN_IT.md, COMPLETE_GUIDE.md and THE_FULL_STORY.md. Edit those or template.html, not index.html. -->
 <script>
 document.documentElement.dataset.theme = (() => { try { const t = localStorage.getItem('guide-theme'); if (t) return t; } catch {} return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; })();
 </script>
@@ -43,6 +43,9 @@ button { font: inherit; color: inherit; }
 .side li a i { font-style: normal; color: var(--soft); }
 .side li a:hover { background: var(--band); }
 .side li a[aria-current] { background: var(--paper); box-shadow: inset 3px 0 var(--pencil); font-weight: 600; }
+.side li ol { display: none; margin: .1rem 0 .5rem 1.9rem; border-left: 1px solid var(--rule); }
+.side li.now > ol { display: block; }
+.side li li a { display: block; padding: .24rem .6rem; color: var(--soft); font-size: .76rem; } .side li li a[aria-current] { color: var(--ink); background: none; }
 .menu { display: none; }
 
 /* the paper */
@@ -54,6 +57,9 @@ main::before { left: 0; border-right: 1px dashed var(--rule); } main::after { ri
 .first { padding: 3.2rem 0 3rem; border-bottom: 1px dashed var(--rule); }
 .first h1 { font: 600 clamp(2rem, 5.4vw, 4rem)/1.04 var(--mono); letter-spacing: -.055em; margin: 0 0 1.2rem; }
 .first .lead { font-size: 1.25rem; line-height: 1.5; max-width: 36rem; margin: 0 0 2.4rem; }
+.ways { list-style: none; margin: 0 0 2.8rem; padding: 0; border-top: 1px solid var(--rule); max-width: 46rem; }
+.ways li { margin: 0; border-bottom: 1px solid var(--rule); } .ways li:nth-child(odd) { background: var(--band); }
+.ways a { display: grid; grid-template-columns: 13.5rem 1fr; gap: .2rem 1.2rem; padding: .8rem 1rem; color: inherit; text-decoration: none; line-height: 1.45; } .ways b { font: 600 1rem/1.5 var(--mono); color: var(--blue); } .ways a:hover b { text-decoration: underline; }
 .specimen { margin: 0; }
 .specimen p { margin: 0; }
 .specimen .q { font: 600 1.05rem/1.4 var(--mono); margin-bottom: .5rem; }
@@ -73,6 +79,7 @@ h2 { font: 600 clamp(1.45rem, 3vw, 2.05rem)/1.2 var(--mono); letter-spacing: -.0
 h2 i { font-style: normal; color: var(--pencil); margin-right: .6em; }
 h3 { font: 600 1.12rem/1.35 var(--mono); letter-spacing: -.015em; margin: 2.6rem 0 .7rem; }
 h3 a { color: inherit; text-decoration: none; } h3 a:hover { text-decoration: underline; }
+h4 { font: 600 .95rem/1.4 var(--mono); margin: 1.9rem 0 .5rem; }
 section p, section ul, section > ol, blockquote { max-width: 43rem; }
 p { margin: 0 0 1rem; } ul, section > ol { padding-left: 1.3rem; margin: 0 0 1.2rem; } li { margin: .3rem 0; } li::marker { color: var(--soft); }
 blockquote { margin: 1.6rem 0; padding: .2rem 0 .2rem 1.4rem; border-left: 3px solid var(--pencil); font-size: 1.2rem; line-height: 1.5; } blockquote p { margin: 0; }
@@ -86,6 +93,9 @@ th { text-align: left; font: 600 .82rem/1.4 var(--mono); padding: .7rem .9rem; b
 td { padding: .6rem .9rem; vertical-align: top; min-width: 5.5rem; } tbody tr:nth-child(odd) { background: var(--band); }
 tbody tr:nth-child(odd) code { background: none; padding: 0; }
 td:first-child code { overflow-wrap: normal; }
+.quiz { list-style: none; padding: 0; counter-reset: q; border-top: 1px solid var(--rule); } .quiz > li { margin: 0; border-bottom: 1px solid var(--rule); } .quiz > li:nth-child(odd) { background: var(--band); } .quiz details { margin: 0; } .quiz summary { font: 1.05rem/1.45 var(--text); color: var(--ink); padding: .7rem 1rem; } .quiz p { margin: 0; padding: 0 1rem .9rem 2.1rem; }
+.files { margin: 0; border: 1px solid var(--rule); border-bottom: 0; } .files:last-of-type, .files:has(+ h3) { border-bottom: 1px solid var(--rule); margin-bottom: 2rem; } .files > summary { padding: .8rem 1rem; color: var(--ink); line-height: 1.5; } .files > summary:hover { background: var(--band); } .files > summary i { font-style: normal; color: var(--soft); margin-left: .6rem; }
+.files > :not(summary) { margin-left: 1rem; margin-right: 1rem; } .files h4 { border-top: 1px dashed var(--rule); padding-top: 1rem; margin-top: 1.4rem; } .files h4 small { font-weight: 400; color: var(--soft); } .files .table { font-size: .9rem; margin-top: .6rem; } .files td:first-child { width: 45%; } .files td:first-child code { overflow-wrap: anywhere; }
 details { margin: 1rem 0 2rem; } summary { cursor: pointer; font: .9rem var(--mono); color: var(--soft); }
 figure { margin: 1.6rem 0 2.2rem; } figcaption { color: var(--soft); font-size: .92rem; margin-top: .7rem; }
 
@@ -113,6 +123,9 @@ figure { margin: 1.6rem 0 2.2rem; } figcaption { color: var(--soft); font-size: 
 .bar div { display: flex; gap: 2px; } .bar div span { flex: 1 1 0; height: 1.25rem; background: var(--c); position: relative; margin-bottom: 1.5rem; }
 .bar div span:last-child { border-radius: 0 4px 4px 0; } .bar em { position: absolute; top: 1.3rem; left: 0; font: 600 .85rem var(--mono); }
 .bar div span:hover { filter: brightness(1.12); }
+.growth ol { list-style: none; margin: 1rem 0 0; padding: 1.6rem 0 0; display: flex; gap: 2px; height: 15rem; } .growth li { flex: 1; margin: 0; display: flex; flex-direction: column; justify-content: flex-end; position: relative; padding-bottom: 1.5rem; }
+.growth a { display: block; background: var(--bar); border-radius: 4px 4px 0 0; position: relative; min-height: 2px; } .growth a:hover { filter: brightness(1.15); } .growth b { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); font: 600 .82rem/1.6 var(--mono); color: var(--ink); }
+.growth i { position: absolute; bottom: 0; left: 0; white-space: nowrap; font: .74rem/1.4 var(--mono); color: var(--soft); } .growth { --bar: #2a64ad; } [data-theme="dark"] .growth { --bar: #5b93db; } .growth table { width: auto; font-size: .9rem; } .growth details { margin-bottom: 0; }
 #tip { position: fixed; z-index: 8; background: var(--ink); color: var(--paper); font: .82rem var(--mono); padding: .4rem .7rem; pointer-events: none; } #tip[hidden] { display: none; }
 
 /* the recording */
@@ -151,6 +164,7 @@ dialog small { display: block; font: .78rem var(--mono); color: var(--soft); } d
   body { font-size: 1rem; } main { padding: 0 1.1rem; box-shadow: none; } main::before, main::after { display: none; }
   .specimen .listing { font-size: .75rem; } .specimen .listing i { width: 2.6rem; padding-right: .6rem; }
   .side > a { font-size: .85rem; } .tools button { padding: .5rem; } #find kbd { display: none; }
+  .ways a { grid-template-columns: 1fr; } .growth b { font-size: .72rem; } .growth i { font-size: .62rem; }
   .map li { grid-template-columns: 1fr; } .map b { padding: .6rem 1rem; } .trace .pick, .stage .cols { grid-template-columns: 1fr; } .pick button { border-right: 0; border-bottom: 1px solid var(--rule); } .stage { padding: 1.1rem .9rem .2rem; } .turn { padding-inline: .9rem; } .trace [role="tab"] { padding: .7rem .6rem; }
 }
 kbd { font: .75rem var(--mono); color: var(--soft); }
@@ -162,7 +176,7 @@ kbd { font: .75rem var(--mono); color: var(--soft); }
 </style>
 </head>
 <body id="top">
-<a class="skip" href="#s1">Skip to the text</a>
+<a class="skip" href="#explain">Skip to the text</a>
 <header class="side" id="side">
   <a href="#top">CodeAutopsy</a>
   <div class="tools"><button type="button" id="find">Search <kbd>/</kbd></button><button type="button" id="theme" aria-label="Switch between light and dark">Dark</button><button type="button" class="menu" id="menu" aria-expanded="false">Contents</button></div>
@@ -171,7 +185,13 @@ kbd { font: .75rem var(--mono); color: var(--soft); }
 <main>
   <div class="first">
     <h1>CodeAutopsy, taken apart</h1>
-    <p class="lead">Ask a codebase a question, then check the answer against the lines it came from. This is the complete guide: how it is built, how each part works, and where it fails.</p>
+    <p class="lead">Ask a codebase a question, then check the answer against the lines it came from. This page explains all of it, from the first sentence to the last file.</p>
+    <ul class="ways">
+      <li><a href="#explain"><b>Explain it</b><span>For everybody. One picture, no technical words, then the questions you will get</span></a></li>
+      <li><a href="#s1"><b>How it works</b><span>The complete guide: every step, technique, screen, setting and result</span></a></li>
+      <li><a href="#story"><b>The full story</b><span>From the first idea in May to version 1.0, with every mistake on the way</span></a></li>
+      <li><a href="#code"><b>Every file</b><span>What each file and function of the source code is for</span></a></li>
+    </ul>
     <figure class="specimen">
       <p class="q">How long is a password reset token valid?</p>
       <p class="a">“A password reset token is valid for 600 seconds (10 minutes).”</p>
@@ -181,7 +201,7 @@ kbd { font: .75rem var(--mono); color: var(--soft); }
   </div>
   @@BODY@@
 </main>
-<dialog id="search-box" aria-label="Search the guide"><input type="search" id="query" placeholder="Search the guide" aria-label="Search the guide" autocomplete="off"><ol id="hits"></ol><p id="none">Type a word, such as “guard”, “BM25” or “token”.</p></dialog>
+<dialog id="search-box" aria-label="Search this page"><input type="search" id="query" placeholder="Search everything on this page" aria-label="Search this page" autocomplete="off"><ol id="hits"></ol><p id="none">Type a word, such as “guard”, “BM25” or “token”.</p></dialog>
 <div id="tip" hidden></div>
 <script type="application/json" id="trace-data">@@TRACE@@</script>
 <script>
@@ -197,13 +217,22 @@ $('#theme').onclick = () => { root.dataset.theme = root.dataset.theme === 'dark'
 const side = $('#side'), openMenu = (on) => { side.classList.toggle('open', on); $('#menu').setAttribute('aria-expanded', on); };
 $('#menu').onclick = () => openMenu(!side.classList.contains('open'));
 $$('nav a').forEach((a) => a.addEventListener('click', () => openMenu(false)));
+const links = $$('nav a'), parts = $$('main section h3[id]');
 const sections = $$('main section');
 let queued = false;
 const where = () => {
   queued = false;
   const end = innerHeight + scrollY >= document.body.scrollHeight - 4;
   const now = end ? sections.at(-1) : sections.filter((s) => s.getBoundingClientRect().top < innerHeight * .35).at(-1);
-  $$('nav a').forEach((a) => { const on = !!now && a.hash === '#' + now.id; if (on !== a.hasAttribute('aria-current')) { on ? a.setAttribute('aria-current', 'location') : a.removeAttribute('aria-current'); if (on && innerWidth > 992) { const r = a.getBoundingClientRect(); if (r.top < 90 || r.bottom > innerHeight - 20) side.scrollTo({ top: side.scrollTop + r.top - innerHeight / 2 }); } } });
+  const line = innerHeight * .35, part = now && parts.filter((h) => h.parentElement === now && h.getBoundingClientRect().top < line).at(-1);
+  const wanted = new Set([now, part].filter(Boolean).map((e) => '#' + e.id));
+  links.forEach((a) => {
+    const on = wanted.has(a.hash);
+    if (now && a.hash === '#' + now.id) a.parentElement.classList.add('now'); else a.parentElement.classList.remove('now');
+    if (on === a.hasAttribute('aria-current')) return;
+    if (on) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current');
+    if (on && innerWidth > 992) { const r = a.getBoundingClientRect(); if (r.height && (r.top < 90 || r.bottom > innerHeight - 20)) side.scrollTo({ top: side.scrollTop + r.top - innerHeight / 2 }); }
+  });
 };
 addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(where); } }, { passive: true });
 where();
@@ -216,11 +245,11 @@ $$('pre > code.language-bash').forEach((c) => { const b = el('button', { type: '
 
 /* bar values on hover and focus */
 const tip = $('#tip');
-$$('[data-tip]').forEach((b) => { const show = () => { tip.textContent = b.dataset.tip; tip.hidden = false; const r = b.getBoundingClientRect(); tip.style.left = Math.max(8, Math.min(r.left + r.width / 2 - tip.offsetWidth / 2, innerWidth - tip.offsetWidth - 8)) + 'px'; tip.style.top = r.top - tip.offsetHeight - 6 + 'px'; }; b.setAttribute('role', 'img'); b.setAttribute('aria-label', b.dataset.tip); b.onmouseenter = b.onfocus = show; b.onmouseleave = b.onblur = () => { tip.hidden = true; }; });
+$$('[data-tip]').forEach((b) => { const show = () => { tip.textContent = b.dataset.tip; tip.hidden = false; const r = b.getBoundingClientRect(); tip.style.left = Math.max(8, Math.min(r.left + r.width / 2 - tip.offsetWidth / 2, innerWidth - tip.offsetWidth - 8)) + 'px'; tip.style.top = r.top - tip.offsetHeight - 6 + 'px'; }; if (!b.href) b.setAttribute('role', 'img'); b.setAttribute('aria-label', b.dataset.tip); b.onmouseenter = b.onfocus = show; b.onmouseleave = b.onblur = () => { tip.hidden = true; }; });
 
 /* search */
 const dialog = $("#search-box"), query = $('#query'), hits = $('#hits'), none = $('#none');
-const index = sections.flatMap((s) => { let head = ''; return $$('h2, h3, p, li, tbody tr, pre', s).filter((e) => !e.closest('.trace, figure') && !(e.matches('p') && e.closest('li'))).map((e) => { if (e.matches('h3')) head = e.textContent; const text = (e.matches('tr') ? [...e.cells].map((c) => c.textContent).join(' · ') : e.textContent).replace(/\s+/g, ' ').trim(); return { e, place: s.dataset.title + (head && !e.matches('h2, h3') ? ' / ' + head : ''), text, low: text.toLowerCase(), heading: e.matches('h2, h3') }; }); });
+const index = sections.flatMap((s) => { let head = ''; return $$('h2, h3, h4, p, li, tbody tr, pre', s).filter((e) => !e.closest('.trace, figure') && !(e.matches('p') && e.closest('li'))).map((e) => { if (e.matches('h3, .files h4')) head = e.textContent; const text = (e.matches('tr') ? [...e.cells].map((c) => c.textContent).join(' · ') : e.textContent).replace(/\s+/g, ' ').trim(); return { e, place: s.dataset.title + (head && !e.matches('h2, h3') ? ' / ' + head : ''), text, low: text.toLowerCase(), heading: e.matches('h2, h3, h4') }; }); });
 const openSearch = () => { openMenu(false); dialog.showModal(); query.select(); };
 $('#find').onclick = openSearch;
 addEventListener('keydown', (e) => { if (dialog.open || e.target.matches('input, textarea')) return; if (e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) { e.preventDefault(); openSearch(); } });
@@ -232,7 +261,7 @@ query.oninput = () => {
     const line = el('span'), pattern = new RegExp('(' + words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'ig');
     part.split(pattern).forEach((p, i) => line.append(i % 2 ? el('mark', { textContent: p }) : p));
     const a = el('a', { href: '#' }, el('small', { textContent: x.place }), line);
-    a.onclick = (e) => { e.preventDefault(); dialog.close(); const d = x.e.closest('details'); if (d) d.open = true; x.e.scrollIntoView({ block: 'center' }); x.e.classList.remove('flash'); void x.e.offsetWidth; x.e.classList.add('flash'); };
+    a.onclick = (e) => { e.preventDefault(); dialog.close(); for (let d = x.e.closest('details') || x.e.querySelector(':scope > details'); d; d = d.parentElement.closest('details')) d.open = true; x.e.scrollIntoView({ block: 'center' }); x.e.classList.remove('flash'); void x.e.offsetWidth; x.e.classList.add('flash'); };
     return el('li', {}, a);
   }));
   none.hidden = found.length > 0; none.textContent = words.length ? 'Nothing found.' : 'Type a word, such as “guard”, “BM25” or “token”.';
