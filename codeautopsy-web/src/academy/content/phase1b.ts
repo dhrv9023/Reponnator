@@ -220,7 +220,7 @@ class RetryPayment(PaymentService):
 
     // ───────────────────────────── F ─────────────────────────────
     h2('F. Engineering trade-offs', 'tradeoffs'),
-    callout('info', 'Recorded vs retrospective', 'Neeche ke decisions Phase 1B mein liye gaye (docs/DECISIONS.md D-009…D-013). Purane builder ki design-reasoning kahin likhi nahi mili — wo *unknown* hai.'),
+    callout('info', 'Recorded vs retrospective', 'Neeche ke decisions Phase 1B mein liye gaye (project-records/DECISIONS.md D-009…D-013). Purane builder ki design-reasoning kahin likhi nahi mili — wo *unknown* hai.'),
     h3('Bare function-name resolution kyun kaafi nahi?'),
     p('Kyunki naam repo mein unique ho sakta hai par us call ka matlab nahi: `def run(callback): callback()` mein `callback` ek parameter hai; agar repo mein koi `callback()` function bhi hai toh naam-matching usse jod deta. Test: `test_parameter_called_like_a_function_is_not_linked`. Isliye pehle scope/import/parameter rules, aur naam-matching sirf **last resort** hai, **inferred** label ke saath, aur sirf module-level functions/classes ke liye.'),
     h3('File-qualified symbols kyun zaroori?'),

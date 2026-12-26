@@ -29,7 +29,7 @@ question ─ rewritten if it is a follow-up ─ keyword + vector search ─ lang
 | Sources | built by code, not by the model | a source cannot be invented |
 | Check | literal comparison and a small entailment model | warns about statements it cannot confirm |
 
-Backend: Python 3.12, FastAPI. Frontend: React 18, TypeScript, Vite. More in [AI engineering overview](docs/AI_ENGINEERING_OVERVIEW.md).
+Backend: Python 3.12, FastAPI. Frontend: React 18, TypeScript, Vite. **The full explanation** of every part is in the [complete guide](docs/COMPLETE_GUIDE.md). The same text is a small website: open `docs/site/index.html` in a browser.
 
 ## How good are the answers?
 
@@ -40,9 +40,9 @@ Backend: Python 3.12, FastAPI. Frontend: React 18, TypeScript, Vite. More in [AI
 | `phi4-mini` (recommended) | **30** | 4 | 11 |
 | `qwen2.5:3b` (smaller, faster) | 24 | 9 | 12 |
 
-So about one answer in three is not fully right, sometimes without a warning. The set is small and was written and graded by an AI assistant, not by people. **Read the sources, not only the answer.** Every question and every failed idea is listed in [Answer quality results](docs/evaluation/ANSWER_QUALITY_RESULTS.md); the known weak spots are in [Remaining issues](docs/REMAINING_CORRECTNESS_ISSUES.md).
+So about one answer in three is not fully right, sometimes without a warning. The set is small and was written and graded by an AI assistant, not by people. **Read the sources, not only the answer.** Every question and every failed idea is listed in [Answer quality results](project-records/evaluation/ANSWER_QUALITY_RESULTS.md); the known weak spots are in [Remaining issues](docs/REMAINING_CORRECTNESS_ISSUES.md).
 
-On a laptop with a 4 GB GPU, `phi4-mini` answered in 7 s at the median. One answer in twenty took about 20 s. Analysing a repository of 39 files took 27 s, and one of 619 files over 7 minutes. Details: [Performance](docs/PERFORMANCE_AND_RELIABILITY.md).
+On a laptop with a 4 GB GPU, `phi4-mini` answered in 7 s at the median. One answer in twenty took about 20 s. Analysing a repository of 39 files took 27 s, and one of 619 files over 7 minutes. Details: [Performance](project-records/PERFORMANCE_AND_RELIABILITY.md).
 
 ## Run it
 
@@ -77,7 +77,7 @@ Settings are in `codeautopsy/.env`; restart the backend after a change. Only the
 | Local (default) | `LLM_PROVIDER=ollama`, `OLLAMA_MODEL=phi4-mini` | nowhere |
 | Gemini (optional) | `LLM_PROVIDER=gemini`, `GEMINI_API_KEY=<your key>` | your question and the code found for it go to Google |
 
-On the 45 questions above, `gemini-3.5-flash-lite` got 40 right in a [separate benchmark](docs/evaluation/GEMINI_MODEL_BENCHMARK.md). On Gemini's free tier, Google may use what you send to improve its products, so do not use it for confidential code. Keep keys in `.env`, which Git ignores.
+On the 45 questions above, `gemini-3.5-flash-lite` got 40 right in a [separate benchmark](project-records/evaluation/GEMINI_MODEL_BENCHMARK.md). On Gemini's free tier, Google may use what you send to improve its products, so do not use it for confidential code. Keep keys in `.env`, which Git ignores.
 
 ## Tests
 

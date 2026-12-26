@@ -23,7 +23,7 @@ Tested: a clean install from the documented steps (Python packages 5 min 48 s, t
 
 The build took about 7 minutes. The images need 3.2 GB (backend) and 0.1 GB (frontend). Only Windows with Docker Desktop was tested. On Linux, Ollama must also listen on the Docker bridge.
 
-**Limitations to accept:** answers can be wrong ([ANSWER_QUALITY_EVALUATION.md](evaluation/ANSWER_QUALITY_EVALUATION.md)); without a `GITHUB_TOKEN`, GitHub allows 60 requests an hour; large repositories take minutes.
+**Limitations to accept:** answers can be wrong ([ANSWER_QUALITY_EVALUATION.md](../project-records/evaluation/ANSWER_QUALITY_EVALUATION.md)); without a `GITHUB_TOKEN`, GitHub allows 60 requests an hour; large repositories take minutes.
 
 ## What it needs
 

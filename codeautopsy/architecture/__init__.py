@@ -5,7 +5,7 @@ architecture — diagrams as deterministic projections of the RepoBlueprint (Pha
     view = build_view(load_index(Path("data/repos/owner__name")), "components")
 
 ``models`` is the contract with the frontend, ``support`` holds the evidence and edge rules, the four ``*_view`` modules build,
-``integrity`` refuses views that contradict the blueprint, ``registry`` caches and searches.  See docs/ARCHITECTURE_VIEWS.md.
+``integrity`` refuses views that contradict the blueprint, ``registry`` caches and searches.  See project-records/ARCHITECTURE_VIEWS.md.
 """
 
 from architecture.errors import ArchitectureError, UnknownItemError, ViewIntegrityError

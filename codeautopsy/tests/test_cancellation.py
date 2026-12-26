@@ -2,7 +2,7 @@
 Stopping a question: the client goes away, and the work ends (rag/cancellation.py).
 
 The model server here is a small local one that notices when its connection closes, as Ollama does.  What Ollama itself then does was
-checked separately with the real one; see docs/evaluation/QA_RELIABILITY_EVALUATION.md.
+checked separately with the real one; see project-records/evaluation/QA_RELIABILITY_EVALUATION.md.
 """
 
 import asyncio

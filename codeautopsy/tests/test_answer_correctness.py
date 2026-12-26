@@ -1,5 +1,5 @@
 """
-tests/test_answer_correctness.py — defects found by tracing wrong answers (docs/evaluation/ANSWER_CORRECTNESS_FORENSIC_AUDIT.md).
+tests/test_answer_correctness.py — defects found by tracing wrong answers (project-records/evaluation/ANSWER_CORRECTNESS_FORENSIC_AUDIT.md).
 
 The same question about the same code has to reach the model with the same code beside it, and with the code that decides it.
 """

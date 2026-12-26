@@ -1,6 +1,6 @@
 """
 tests/test_index_consistency.py — the index describes exactly the repository that is on disk, and the API survives
-the inputs that broke it.  Each test failed before the fix it covers (docs/history/FINAL_INDEPENDENT_QA_REPORT.md).
+the inputs that broke it.  Each test failed before the fix it covers (project-records/history/FINAL_INDEPENDENT_QA_REPORT.md).
 """
 
 from __future__ import annotations

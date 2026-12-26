@@ -27,7 +27,7 @@ GitHub ─ ingestion ─ parsing ─ blueprint ─ Overview
 
 - **What:** cuts code along functions and classes, and keeps path, symbol and line numbers with each piece.
 - **Why:** search should return a unit a person can read, and a citation needs exact lines.
-- **Code:** `chunking/smart_chunker.py`, `structure.py`, `metadata_enricher.py`
+- **Code:** `chunking/chunker.py`, `structure.py`, `metadata_enricher.py`
 - **Evidence:** `docs/evaluation/IDENTIFIER_RETRIEVAL.md`
 - **Limits:** README files are not indexed. Very long functions are split.
 

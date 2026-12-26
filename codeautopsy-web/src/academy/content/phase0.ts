@@ -173,7 +173,7 @@ graph_lookup = lookup_relationships   # purane imports ke liye alias`, 'ab'),
 
     // ───────────────────────────── E ─────────────────────────────
     h2('E. Why this engineering decision?', 'decisions'),
-    callout('info', 'Recorded vs retrospective', '**Recorded** = is session mein liya gaya decision (docs/DECISIONS.md mein bhi hai). **Retrospective** = purane design ka reason jo kisi document mein likha nahi mila — wo main "guess" nahi likhta; unhe *unknown* maano.'),
+    callout('info', 'Recorded vs retrospective', '**Recorded** = is session mein liya gaya decision (project-records/DECISIONS.md mein bhi hai). **Retrospective** = purane design ka reason jo kisi document mein likha nahi mila — wo main "guess" nahi likhta; unhe *unknown* maano.'),
     table(['Decision', 'Alternatives', 'Kyun chuna (recorded)', 'Trade-off'],
       ['Ek shared `normalize_call_graph`', 'Har loader mein keys patch karna', 'Teen readers the; teen patches dobara drift kar sakte the. Ek contract = ek jagah test.', 'Ek extra module; har read par normalise ka (chhota) cost.'],
       ['Unresolved edges ko graph mein nahi daalna, sirf count karna', 'Placeholder node (`?.name`) banana', 'Unresolved ka target unknown hai; fake node se centrality aur BFS galat hote. Count se measurement (Phase 1A) mil jaata hai.', 'Graph resolved relationships ka subset hai — ye limitation docs mein hai.'],

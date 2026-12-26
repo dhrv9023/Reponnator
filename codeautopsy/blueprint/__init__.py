@@ -6,7 +6,7 @@ blueprint — RepoBlueprint, the single structured description of an analysed re
 
 Reading order: ``models`` (what it contains), ``sources`` (what it is made from), ``components`` and ``builder`` (how),
 ``validator`` (how we know the references are right), ``store`` (reading and writing).  Documentation:
-docs/REPO_BLUEPRINT.md.
+project-records/REPO_BLUEPRINT.md.
 """
 
 from blueprint.builder import build

@@ -82,7 +82,7 @@ Only a `pinned` snapshot gets GitHub links, always `…/blob/<commit>/<path>#L10
 * Labels are untrusted. The server removes control and text-direction characters and limits the length; React renders them as text. No HTML, Mermaid or other diagram language is generated, so there is no markup to inject into. (The frontend never used the Mermaid library; the old workspace reads arrows out of Mermaid text.)
 * Repository keys must match `owner__repo` without separators and resolve to a direct child of the data folder.
 * Source excerpts are requested by evidence id, never by path, limited to 60 lines and passed through `redact_text`. Redaction is pattern-based.
-* Repository deletion and the Help chat key, earlier release blockers, are fixed; open risks are in [SECURITY.md](SECURITY.md). Still not ready for public deployment.
+* Repository deletion and the Help chat key, earlier release blockers, are fixed; open risks are in [SECURITY.md](../docs/SECURITY.md). Still not ready for public deployment.
 
 ## Drawing (`src/architecture/layout.ts`)
 

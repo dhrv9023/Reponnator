@@ -17,7 +17,7 @@ Given a public GitHub repository URL, CodeAutopsy downloads the repository, anal
 
 ## Design principle
 *The LLM explains the repository; it must not invent it.* Sources are built by code and always exist. Whether a
-sentence is right is checked only partly: see [REMAINING_CORRECTNESS_ISSUES.md](REMAINING_CORRECTNESS_ISSUES.md).
+sentence is right is checked only partly: see [REMAINING_CORRECTNESS_ISSUES.md](../docs/REMAINING_CORRECTNESS_ISSUES.md).
 
 ## Known gaps (verified)
 - Call resolution is partial: Phase 1B raised it from 26.6 % / 24.5 % to 42.0 % / 31.9 % (itsdangerous / this repo) with fewer wrong links; the remainder is mostly library/builtin-type receivers. Import-aware resolution is Python-only. See [ENGINEERING_ROADMAP.md](history/ENGINEERING_ROADMAP.md) for the measurements.

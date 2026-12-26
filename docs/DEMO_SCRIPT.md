@@ -28,7 +28,7 @@ Repository: `miguelgrinberg/microblog`, a Flask application, commit `a975ef6`. T
 ## Good to know
 
 - Avoid in a live demo: `sindresorhus/p-retry`, "What happens when the retried function throws an AbortError?". `phi4-mini` answers it wrong. It is a good example if somebody asks where the model fails.
-- Show Gemini only after its key was replaced and the check in [CODEAUTOPSY_FINAL_PROJECT_CLOSURE.md](CODEAUTOPSY_FINAL_PROJECT_CLOSURE.md), section 20, was run. Use a public repository.
+- Show Gemini only after its key was replaced and the check in [CODEAUTOPSY_FINAL_PROJECT_CLOSURE.md](../project-records/CODEAUTOPSY_FINAL_PROJECT_CLOSURE.md), section 20, was run. Use a public repository.
 
 ## If something goes wrong
 

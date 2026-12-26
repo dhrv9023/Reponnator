@@ -48,7 +48,7 @@ are in `IDENTIFIER_RETRIEVAL.md`. The held-out set is not frozen or run; it wait
 - Security follow-up (found by the Phase 2 extractor): the browser-side Groq call is fixed; the Help chat goes through `/api/help/ask`.
 - Call resolution is partial (32–42 %): the rest is mostly library/builtin-type receivers (`receiver_type_unknown`, `external_import`). Import-aware resolution is Python-only; other languages get same-file + unique-name (`inferred`) only. No flow-sensitive typing (loop variables, reassignment), no pytest-fixture modelling.
 - The Phase 1B effect on RAG/diagram/story quality is **unmeasured** (their code was not changed).
-- Security: the delete traversal and the browser-side key are fixed with regression tests; see [SECURITY.md](../SECURITY.md) for open risks. Not production-ready.
+- Security: the delete traversal and the browser-side key are fixed with regression tests; see [SECURITY.md](../../docs/SECURITY.md) for open risks. Not production-ready.
 - Entry points: Dockerfile `CMD`, shell scripts and config-driven starters are not detected; 15 library modules in this repo are reported `medium` because their only evidence is a `__main__` self-test block.
 - The story context builder reads decorator text for routes but the parser stores decorators without arguments, so its "HTTP routes" clue is effectively empty (found while working on entry points; out of scope here).
 - Retrieval evaluation has **not been run** (needs embedding models and an LLM); no Recall@5 baseline exists yet.

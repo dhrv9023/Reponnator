@@ -1,6 +1,6 @@
 # Engineering decision summary: answer correctness
 
-Date: 2026-12-26. For the owner of the project. Evidence: [forensic audit](ANSWER_CORRECTNESS_FORENSIC_AUDIT.md), [experiments](ANSWER_QUALITY_EXPERIMENT_PLAN.md), [results](ANSWER_QUALITY_RESULTS.md), [open issues](../REMAINING_CORRECTNESS_ISSUES.md).
+Date: 2026-12-26. For the owner of the project. Evidence: [forensic audit](ANSWER_CORRECTNESS_FORENSIC_AUDIT.md), [experiments](ANSWER_QUALITY_EXPERIMENT_PLAN.md), [results](ANSWER_QUALITY_RESULTS.md), [open issues](../../docs/REMAINING_CORRECTNESS_ISSUES.md).
 
 ## Decision in short
 

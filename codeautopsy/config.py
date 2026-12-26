@@ -583,7 +583,7 @@ Standard library used: {stdlib_imports}
 # ---------------------------------------------------------------------------
 LLM_PROVIDER: str = "ollama"           # "ollama" (this computer), "gemini" or "groq" (cloud, only when chosen in .env: LLM_PROVIDER)
 OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL") or "http://localhost:11434"      # from a container, the host's Ollama has another address
-OLLAMA_MODEL: str = "phi4-mini"        # most right answers of the local models measured (docs/evaluation/ANSWER_QUALITY_RESULTS.md); .env: OLLAMA_MODEL
+OLLAMA_MODEL: str = "phi4-mini"        # most right answers of the local models measured (project-records/evaluation/ANSWER_QUALITY_RESULTS.md); .env: OLLAMA_MODEL
 # Context window asked for on every call (.env: OLLAMA_NUM_CTX). The server default on a small GPU is 4096, and a
 # longer prompt is then cut from the start without any error.
 OLLAMA_NUM_CTX: int = 8192
@@ -660,7 +660,7 @@ MAX_HISTORY_TOKENS: int = 800          # max tokens from history to include
 # Reranking
 # ---------------------------------------------------------------------------
 # Off by default: on the held-out questions of the second-repository benchmark the reranker did not clear the
-# bar set in advance, and it adds about 0.7 s on CPU (docs/evaluation/RETRIEVAL_BENCHMARK.md). Opt in with RERANK_ENABLED=true.
+# bar set in advance, and it adds about 0.7 s on CPU (project-records/evaluation/RETRIEVAL_BENCHMARK.md). Opt in with RERANK_ENABLED=true.
 RERANK_ENABLED: bool = os.getenv("RERANK_ENABLED", "false").strip().lower() in ("1", "true", "yes")
 # Diversity selection: 1.0 = none (the ranked order is kept). Lower values showed no held-out benefit.
 MMR_LAMBDA: float = float(os.getenv("MMR_LAMBDA", "1.0"))

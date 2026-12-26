@@ -1,6 +1,6 @@
 # Remaining correctness issues
 
-Date: 2026-12-26, answer version 9. Numbers and all graded questions: [ANSWER_QUALITY_RESULTS.md](evaluation/ANSWER_QUALITY_RESULTS.md). "Blocks a demo" means a local demonstration with sources open, not a public service.
+Date: 2026-12-26, answer version 9. Numbers and all graded questions: [ANSWER_QUALITY_RESULTS.md](../project-records/evaluation/ANSWER_QUALITY_RESULTS.md). "Blocks a demo" means a local demonstration with sources open, not a public service.
 
 To reproduce an example, analyse the repository, ask the question in a new conversation and compare it with the file named. Wording can change slightly between runs.
 

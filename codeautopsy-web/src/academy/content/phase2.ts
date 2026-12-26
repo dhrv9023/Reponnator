@@ -143,7 +143,7 @@ def wait(t):
 
     // ───────────────────────────── F ─────────────────────────────
     h2('F. Engineering decisions and trade-offs', 'tradeoffs'),
-    callout('info', 'Recorded decisions', 'Ye Phase 2 mein liye gaye decisions hain: `docs/DECISIONS.md` D-014 se D-019.'),
+    callout('info', 'Recorded decisions', 'Ye Phase 2 mein liye gaye decisions hain: `project-records/DECISIONS.md` D-014 se D-019.'),
     h3('Alag-alag extractors kyun?'),
     p('Ek bada extractor = sainkdon framework conditions ek jagah, aur ek bug se sab khatam. Alag hone se har ek ka apna coverage table, version, timing aur failure hai. Trade-off: shared sawaal (origin) ke liye common layer chahiye — wahi `context.py` hai.'),
     h3('AST kyun, regex kyun nahi?'),

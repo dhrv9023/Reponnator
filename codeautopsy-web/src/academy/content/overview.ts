@@ -45,7 +45,7 @@ export const overview: Page = {
     table(['Stage', 'Main code', 'Output'],
       ['Ingest', '`ingestion/github_client.py`, `file_fetcher.py`, `file_filter.py`', '`manifest.json`, `files/`'],
       ['Parse', '`parsing/parse_orchestrator.py::parse_repository`', '`parsed/files/*.json`, `call_graph.json`, `dependency_map.json`, `entry_points.json`, `patterns.json`, `parse_manifest.json`, `repository_evidence.json`, `repo_blueprint.json`'],
-      ['Chunk + embed', '`chunking/smart_chunker.py`, `chunk_orchestrator.py`', '`chunks/chunks.jsonl`, ChromaDB collection'],
+      ['Chunk + embed', '`chunking/chunker.py`, `chunk_orchestrator.py`', '`chunks/chunks.jsonl`, ChromaDB collection'],
       ['Q&A', '`rag/rag_pipeline.py`', 'answer + citations'],
       ['Agent traversal', '`agent/traversal_orchestrator.py`', '`traversal/` output (abhi diagram/story use nahi karte)'],
       ['Architecture views', '`architecture/` → `api/routers/architecture.py`', 'JSON view on request; disk par kuch nahi likhta'],
@@ -93,7 +93,7 @@ export const overview: Page = {
     p('`codeautopsy/blueprint/` parse ke aakhir mein `parsed/repo_blueprint.json` banata hai: components, entry points, data stores, external services, queues, infrastructure, symbols aur typed relationships — ek hi validated file mein. Har relationship ke paas evidence ID hai, jo file, line, rule aur commit tak le jaata hai. Same commit → same output. LLM nahi hai. Detail: Phase 3 page.'),
     callout('info', 'Kaun use karta hai?', 'Phase 4 ke architecture views: har box aur arrow isi blueprint se aata hai, aur click karne par commit tak ka evidence dikhta hai. Phase 5 ki story bhi isi se facts banati hai. RAG chat ab bhi pehle jaisa chalta hai; use blueprint par laana Phase 6 hai (planned).'),
     h2('12. Repponator story kaise banti hai', 'story'),
-    p('Phase 5 se: `story/facts.py` blueprint aur README se numbered facts banata hai (bina model ke). Model (`story/generate.py`) sirf fact IDs cite karke claims likhta hai. `story/validate.py` deterministic rules lagata hai (IDs, claim type, naam, numbers, intention language), `story/verify.py` ek doosri model call se support check karta hai. Model fail ho toh facts-only page banta hai aur job failed hoti hai. Details: Phase 5 page aur `docs/STORY.md`.'),
+    p('Phase 5 se: `story/facts.py` blueprint aur README se numbered facts banata hai (bina model ke). Model (`story/generate.py`) sirf fact IDs cite karke claims likhta hai. `story/validate.py` deterministic rules lagata hai (IDs, claim type, naam, numbers, intention language), `story/verify.py` ek doosri model call se support check karta hai. Model fail ho toh facts-only page banta hai aur job failed hoti hai. Details: Phase 5 page aur `project-records/STORY.md`.'),
     callout('warn', 'Limitations', 'Support check bhi ek model hai — filter hai, proof nahi. Technology list chhoti aur haath se likhi hai. Purana narrative (origin story, founding metaphor) hata diya gaya; uska module sirf purane tests ke liye bacha hai.'),
     h2('13. Jobs kaise manage hote hain', 'jobs'),
     p('`api/services/job_manager.py`: SQLite (`data/jobs.db`) via aiosqlite. Status flow `QUEUED → RUNNING → COMPLETE/FAILED`, aur transitions state-guarded hain (sirf RUNNING row hi complete/failed ho sakti hai). Routers `BackgroundTasks` + `asyncio.to_thread` se kaam chalate hain. Source mein startup par stale RUNNING jobs ko reconcile karne ka code **nahi mila** (suspected gap, Phase 8).'),
@@ -149,7 +149,7 @@ py -V:3.12 -m venv venv
   -> ResponseFormatter: sirf retrieved chunks ko cite karta hai
   -> api/citations.py: asli file se snippet, stale ho to lines hata deta hai
   -> QA response -> product/AskPage.tsx (pinned repo ho to GitHub link)`, 'Q&A citation flow'),
-    callout('warn', 'Abhi production-ready nahi', 'Delete traversal aur browser wali key fix ho chuki hain aur unke regression tests hain. Lekin baaki endpoints par login nahi hai, aur retrieval confidence bharosemand nahi (`docs/evaluation/RERANKER_INVESTIGATION.md`). Poori list `docs/SECURITY.md` mein hai.'),
+    callout('warn', 'Abhi production-ready nahi', 'Delete traversal aur browser wali key fix ho chuki hain aur unke regression tests hain. Lekin baaki endpoints par login nahi hai, aur retrieval confidence bharosemand nahi (`project-records/evaluation/RERANKER_INVESTIGATION.md`). Poori list `docs/SECURITY.md` mein hai.'),
 
     h2('Self-assessment', 'quiz'),
     quiz(

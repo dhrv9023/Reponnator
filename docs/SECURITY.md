@@ -95,6 +95,6 @@ Consent is a reminder for the person at the keyboard, not access control: a prog
 | Error text | A failed job can show the raw message of an internal error |
 | Container | The backend image runs as root |
 | Deletion is partial on failure | If another process holds a file open, `rmtree` can stop half-way and return 500 |
-| Retrieval confidence is uncalibrated (answers are `medium` or `low`; neither verifies relevance) | See [RERANKER_INVESTIGATION.md](evaluation/RERANKER_INVESTIGATION.md) |
+| Retrieval confidence is uncalibrated (answers are `medium` or `low`; neither verifies relevance) | See [RERANKER_INVESTIGATION.md](../project-records/evaluation/RERANKER_INVESTIGATION.md) |
 
 Before any public deployment: put authentication and rate limits in front of the whole API, and have the application reviewed.

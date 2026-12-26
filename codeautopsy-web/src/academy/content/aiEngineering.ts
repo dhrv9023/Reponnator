@@ -1,7 +1,7 @@
 import type { Page } from '../types';
 import { callout, h2, p, qa, table, ul } from '../h';
 
-/** Same twelve topics as docs/AI_ENGINEERING_OVERVIEW.md, in simple Roman Hinglish. */
+/** Same twelve topics as project-records/AI_ENGINEERING_OVERVIEW.md, in simple Roman Hinglish. */
 export const aiEngineering: Page = {
   slug: 'ai-engineering',
   nav: 'AI engineering overview',
@@ -27,7 +27,7 @@ export const aiEngineering: Page = {
       '**5. Keyword search (BM25)**: developer exact naam likhta hai. Tokenizer `getUserName` ko get, user, name mein todta hai.',
       '**6. Fusion (RRF)**: do lists ko **rank** se milaate hain, score se nahi, kyunki dono ke score alag scale par hain. Reranker bana hua hai par band hai: wo pehle se likhe rule ko paar nahi kar paya aur 0.7 second jodta tha.',
     ),
-    callout('info', 'Measured, guess nahi', 'Reranker band karne se held-out score thoda **kam** hua, aur ye docs mein likha hai. Speed ke liye quality ka trade-off chhupana nahi chahiye: docs/evaluation/RETRIEVAL_BENCHMARK.md.'),
+    callout('info', 'Measured, guess nahi', 'Reranker band karne se held-out score thoda **kam** hua, aur ye docs mein likha hai. Speed ke liye quality ka trade-off chhupana nahi chahiye: project-records/evaluation/RETRIEVAL_BENCHMARK.md.'),
 
     h2('D. Jawab likhna', 'answer'),
     ul(

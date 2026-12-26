@@ -139,7 +139,7 @@ avg_recall_at_5 = _avg(chunk_rows, "recall_at_5"),`, 'rag_evaluator.py: sirf lab
 
     // ───────────────────────────── E ─────────────────────────────
     h2('E. Why this engineering decision?', 'decisions'),
-    callout('info', 'Recorded vs retrospective', 'Neeche ke decisions is session mein liye gaye (recorded in docs/DECISIONS.md). Original evaluator ke designer ka reason document mein nahi mila — usse *unknown* maano.'),
+    callout('info', 'Recorded vs retrospective', 'Neeche ke decisions is session mein liye gaye (recorded in project-records/DECISIONS.md). Original evaluator ke designer ka reason document mein nahi mila — usse *unknown* maano.'),
     table(['Decision', 'Alternatives', 'Kyun', 'Trade-off'],
       ['Measurement alag phase, parser nahi badla', 'Parser fix + metrics ek saath', 'Baseline ke bina improvement prove nahi hota. Metrics ek observer hai, isliye risk kam.', 'Ek phase mein koi user-visible improvement nahi.'],
       ['Reason: "provable ya `unknown`"', 'Har unresolved ko best-guess reason dena', 'Fabricated reason numbers ko jhootha bana deta; ek galat pie-chart se galat priority banti.', 'Kuch buckets (jaise `no_definition_in_repo`) coarse hain.'],

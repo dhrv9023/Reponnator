@@ -8,7 +8,7 @@ Date: 2026-12-26. Commit `6facc89` plus uncommitted changes. Answer version 9. D
 |---|---|---|
 | Local portfolio demo | **READY WITH LIMITATIONS** | The whole journey works. About one answer in three is not fully right, so sources must be shown |
 | Optional Gemini demo | **BLOCKED** | The API key was exposed and has not been replaced. The integration was tested with a fake server only |
-| Private hosted deployment | **BLOCKED** | No login and no HTTPS. Possible after the steps in [DEPLOYMENT_READINESS.md](DEPLOYMENT_READINESS.md), which nobody has tried |
+| Private hosted deployment | **BLOCKED** | No login and no HTTPS. Possible after the steps in [DEPLOYMENT_READINESS.md](../docs/DEPLOYMENT_READINESS.md), which nobody has tried |
 | Public multi-user production | **BLOCKED** | Accounts, separation of data, limits, updated dependencies and an independent security review are missing |
 
 No failures were found within the tested scope and environments: Windows 11, Docker Desktop, Chrome, a 4 GB GPU. This is not a statement that no bugs are left.
@@ -73,7 +73,7 @@ Before this work, the benchmark sent the same 45 prompts straight to `gemini-3.5
 | D14 | `start-test.ps1` did not find `phi4-mini`, and named a personal folder (defect) | low | exact name compare; fixed path | `:latest` accepted; setting instead of a path | the changed conditions were run against the real Ollama list; the script as a whole was not started, because it opens windows | FIXED AND VERIFIED (conditions only) |
 | D15 | One in three answers not fully right (model limit) | high | small model | none; sources and warnings shown | section 10 | ACCEPTED LIMITATION |
 | D16 | `AbortError` in p-retry answered wrong (model limit) | medium | the model does not follow the unwrapping | none; no rule for one question | asked again today: still wrong | ACCEPTED LIMITATION |
-| D17 | Facts not found by a description; wrong premises; tests read as the product (model and search limits) | medium | see [issues 4 to 6](REMAINING_CORRECTNESS_ISSUES.md) | none | earlier evaluation | ACCEPTED LIMITATION |
+| D17 | Facts not found by a description; wrong premises; tests read as the product (model and search limits) | medium | see [issues 4 to 6](../docs/REMAINING_CORRECTNESS_ISSUES.md) | none | earlier evaluation | ACCEPTED LIMITATION |
 | D18 | Slow when the model does not fit the GPU (environment) | medium | 4.2 GB needed, 4 GB there | documented | [performance](PERFORMANCE_AND_RELIABILITY.md) | ACCEPTED LIMITATION |
 | D19 | Evaluation written and graded by an AI (evaluation limit) | medium | no human reviewer | stated wherever numbers appear | - | ACCEPTED LIMITATION |
 | D20 | No login, root in the container, old Python packages (deployment blocker) | high on a server | built for one local user | documented; ports on loopback only | `test_request_origin.py` | ACCEPTED LIMITATION locally; blocks hosting |
@@ -82,7 +82,7 @@ Before this work, the benchmark sent the same 45 prompts straight to `gemini-3.5
 | D23 | Exposed API key (security) | critical | pasted into a chat | not used | section 6 | REQUIRES USER ACTION |
 | D24 | Real Gemini answers through the app (environment) | high for the Gemini demo | D23 | mock tests done | section 5 | BLOCKED BY MISSING ACCESS OR CONFIGURATION |
 
-D5, D11, D12 and D14 were found during this work. To reproduce D15 to D17, ask the questions named in [REMAINING_CORRECTNESS_ISSUES.md](REMAINING_CORRECTNESS_ISSUES.md).
+D5, D11, D12 and D14 were found during this work. To reproduce D15 to D17, ask the questions named in [REMAINING_CORRECTNESS_ISSUES.md](../docs/REMAINING_CORRECTNESS_ISSUES.md).
 
 ## 8. Guard corrections
 
@@ -159,13 +159,13 @@ The containers were started one by one, because `docker compose` would have used
 
 **README, changes:** local by default instead of "local if you want"; the setup no longer asks to change `.env`, because the defaults are right; no cloud key needed; a new section on local and cloud models with the privacy warning; test count; link to the document index. The version before is `docs/history/README_BEFORE_CLOSURE.md`; `docs/README_PREVIOUS.md` was not touched.
 
-**Structure:** `docs/` now holds the current documents and an [index](README.md). Records moved to `docs/evaluation/` and `docs/history/`. A review record from the project root moved to `codeautopsy/eval/review/`. All were moved, none deleted.
+**Structure:** `docs/` now holds the current documents and an [index](../docs/README.md). Records moved to `docs/evaluation/` and `docs/history/`. A review record from the project root moved to `codeautopsy/eval/review/`. All were moved, none deleted.
 
 **Corrected where outdated:** `.env.example`, development guide, security, deployment, testing, technology, overview documents, the text of the help chat and four pages of the Academy. Other Academy pages describe the state on their own date.
 
 ## 18. Resume and demo readiness
 
-The [demo script](DEMO_SCRIPT.md) uses questions that were asked again today with `phi4-mini`; all three answers were right. The [résumé entry](RESUME_PROJECT_ENTRY.md) uses the numbers of section 10. Neither claims production use. There are no screenshots or recordings in the repository.
+The [demo script](../docs/DEMO_SCRIPT.md) uses questions that were asked again today with `phi4-mini`; all three answers were right. The [résumé entry](RESUME_PROJECT_ENTRY.md) uses the numbers of section 10. Neither claims production use. There are no screenshots or recordings in the repository.
 
 ## 19. Accepted limitations
 

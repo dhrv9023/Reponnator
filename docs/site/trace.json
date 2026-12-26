@@ -1,0 +1,372 @@
+{
+ "recorded": "2026-12-26",
+ "model": "phi4-mini",
+ "repository": "miguelgrinberg/microblog",
+ "commit": "a975ef64864354867c88e0ed3a17ba7d17dca752",
+ "licence": "MIT, Miguel Grinberg",
+ "questions": [
+  {
+   "question": "How long is a password reset token valid?",
+   "kind": "general",
+   "keywords": [
+    "long",
+    "password",
+    "reset",
+    "token",
+    "valid"
+   ],
+   "meaning": [
+    "User.get_reset_password_token",
+    "User.get_token",
+    "User.revoke_token",
+    "User.verify_reset_password_token",
+    "reset_password"
+   ],
+   "words": [
+    "reset_password",
+    "send_password_reset_email",
+    "User.verify_reset_password_token",
+    "User.get_reset_password_token",
+    "ResetPasswordForm"
+   ],
+   "merged": [
+    {
+     "name": "User.get_reset_password_token",
+     "file": "app/models.py",
+     "meaning": 1,
+     "words": 4,
+     "exact": false
+    },
+    {
+     "name": "reset_password",
+     "file": "app/auth/routes.py",
+     "meaning": 5,
+     "words": 1,
+     "exact": false
+    },
+    {
+     "name": "User.verify_reset_password_token",
+     "file": "app/models.py",
+     "meaning": 4,
+     "words": 3,
+     "exact": false
+    },
+    {
+     "name": "send_password_reset_email",
+     "file": "app/auth/email.py",
+     "meaning": 9,
+     "words": 2,
+     "exact": false
+    },
+    {
+     "name": "ResetPasswordForm",
+     "file": "app/auth/forms.py",
+     "meaning": 6,
+     "words": 5,
+     "exact": false
+    },
+    {
+     "name": "reset_password_request",
+     "file": "app/auth/routes.py",
+     "meaning": 8,
+     "words": 6,
+     "exact": false
+    }
+   ],
+   "found": 15,
+   "file": "app/models.py",
+   "first": 181,
+   "code": [
+    "    def get_reset_password_token(self, expires_in=600):",
+    "        return jwt.encode(",
+    "            {'reset_password': self.id, 'exp': time() + expires_in},",
+    "            current_app.config['SECRET_KEY'], algorithm='HS256')"
+   ],
+   "marks": [
+    181
+   ],
+   "why": "The default value in the first line decides the answer: 600 seconds.",
+   "prompt_chars": 8392,
+   "answer": "A password reset token is valid for 600 seconds (10 minutes).",
+   "claims": [
+    {
+     "text": "A password reset token is valid for 600 seconds (10 minutes).",
+     "score": 0.003,
+     "ok": false
+    }
+   ],
+   "exact": [
+    "600",
+    "10"
+   ],
+   "caution": true,
+   "sources": [
+    "app/auth/routes.py:72-85 — reset_password",
+    "app/auth/email.py:6-14 — send_password_reset_email",
+    "app/models.py:259-267 — User.get_token",
+    "app/auth/forms.py:45-49 — ResetPasswordForm L45-49",
+    "app/auth/routes.py:55-69 — reset_password_request"
+   ],
+   "times": {
+    "search": 0.014,
+    "model": 2.549,
+    "guard": 0.639,
+    "total": 3.21
+   },
+   "note": "The answer is right: the code says 600. The caution was not needed, which happens often. A weakness also shows: get_reset_password_token was found first and used, but it is missing from the listed sources."
+  },
+  {
+   "question": "How does the app limit how many posts are shown per page?",
+   "kind": "how_does",
+   "keywords": [
+    "app",
+    "limit",
+    "many",
+    "posts",
+    "shown",
+    "per",
+    "page"
+   ],
+   "meaning": [
+    "User.posts_count",
+    "explore",
+    "User",
+    "user",
+    "PaginatedAPIMixin.to_collection_dict"
+   ],
+   "words": [
+    "search",
+    "explore",
+    "PaginatedAPIMixin.to_collection_dict",
+    "index",
+    "query_index"
+   ],
+   "merged": [
+    {
+     "name": "explore",
+     "file": "app/main/routes.py",
+     "meaning": 2,
+     "words": 2,
+     "exact": false
+    },
+    {
+     "name": "PaginatedAPIMixin.to_collection_dict",
+     "file": "app/models.py",
+     "meaning": 5,
+     "words": 3,
+     "exact": false
+    },
+    {
+     "name": "user",
+     "file": "app/main/routes.py",
+     "meaning": 4,
+     "words": 6,
+     "exact": false
+    },
+    {
+     "name": "get_followers",
+     "file": "app/api/users.py",
+     "meaning": 8,
+     "words": 9,
+     "exact": false
+    },
+    {
+     "name": "get_following",
+     "file": "app/api/users.py",
+     "meaning": 10,
+     "words": 10,
+     "exact": false
+    },
+    {
+     "name": "PaginatedAPIMixin.to_collection_dict",
+     "file": "app/models.py",
+     "meaning": 12,
+     "words": 7,
+     "exact": false
+    }
+   ],
+   "found": 15,
+   "file": "app/main/routes.py",
+   "first": 54,
+   "code": [
+    "@bp.route('/explore')",
+    "@login_required",
+    "def explore():",
+    "    page = request.args.get('page', 1, type=int)",
+    "    query = sa.select(Post).order_by(Post.timestamp.desc())",
+    "    posts = db.paginate(query, page=page,",
+    "                        per_page=current_app.config['POSTS_PER_PAGE'],",
+    "                        error_out=False)",
+    "    next_url = url_for('main.explore', page=posts.next_num) \\",
+    "        if posts.has_next else None",
+    "    prev_url = url_for('main.explore', page=posts.prev_num) \\",
+    "        if posts.has_prev else None",
+    "    return render_template('index.html', title=_('Explore'),",
+    "                           posts=posts.items, next_url=next_url,",
+    "                           prev_url=prev_url)"
+   ],
+   "marks": [
+    59,
+    60
+   ],
+   "why": "The page size is read from the configuration.",
+   "prompt_chars": 10086,
+   "answer": "The app limits the number of posts shown per page to the value specified in the application's configuration under the key 'POSTS_PER_PAGE'. This value is used as the 'per_page' parameter in the 'paginate' function calls for both the 'explore' and 'user' routes.",
+   "claims": [
+    {
+     "text": "The app limits the number of posts shown per page to the value specified in the application's configuration under the key 'POSTS_PER_PAGE'.",
+     "score": 0.736,
+     "ok": true
+    },
+    {
+     "text": "This value is used as the 'per_page' parameter in the 'paginate' function calls for both the 'explore' and 'user' routes.",
+     "score": 0.649,
+     "ok": true
+    }
+   ],
+   "exact": [
+    "POSTS_PER_PAGE",
+    "per_page"
+   ],
+   "caution": false,
+   "sources": [
+    "app/main/routes.py:54-68 — explore",
+    "app/main/routes.py:71-86 — user",
+    "app/api/users.py:25-32 — get_followers",
+    "app/models.py:98-279 — User",
+    "app/models.py:64-85 — PaginatedAPIMixin.to_collection_dict"
+   ],
+   "times": {
+    "search": 0.017,
+    "model": 6.092,
+    "guard": 0.773,
+    "total": 6.9
+   },
+   "note": "The answer is right, and the checking model confirmed both sentences. So no caution is shown."
+  },
+  {
+   "question": "What happens when a user tries to follow themselves?",
+   "kind": "general",
+   "keywords": [
+    "happens",
+    "user",
+    "tries",
+    "follow",
+    "themselves"
+   ],
+   "meaning": [
+    "User.follow",
+    "User.unfollow",
+    "UserModelCase.test_follow_posts",
+    "User.following_posts",
+    "follow"
+   ],
+   "words": [
+    "User.follow",
+    "UserModelCase.test_follow",
+    "UserModelCase.test_follow_posts",
+    "UserModelCase.test_follow",
+    "User.following_posts"
+   ],
+   "merged": [
+    {
+     "name": "follow",
+     "file": "app/main/routes.py",
+     "meaning": 5,
+     "words": null,
+     "exact": true
+    },
+    {
+     "name": "user",
+     "file": "app/main/routes.py",
+     "meaning": null,
+     "words": null,
+     "exact": true
+    },
+    {
+     "name": "User.follow",
+     "file": "app/models.py",
+     "meaning": 1,
+     "words": 1,
+     "exact": false
+    },
+    {
+     "name": "UserModelCase.test_follow",
+     "file": "tests.py",
+     "meaning": 7,
+     "words": 2,
+     "exact": false
+    },
+    {
+     "name": "User.following_posts",
+     "file": "app/models.py",
+     "meaning": 4,
+     "words": 5,
+     "exact": false
+    },
+    {
+     "name": "UserModelCase.test_follow",
+     "file": "tests.py",
+     "meaning": 11,
+     "words": 4,
+     "exact": false
+    }
+   ],
+   "found": 15,
+   "file": "app/main/routes.py",
+   "first": 114,
+   "code": [
+    "@bp.route('/follow/<username>', methods=['POST'])",
+    "@login_required",
+    "def follow(username):",
+    "    form = EmptyForm()",
+    "    if form.validate_on_submit():",
+    "        user = db.session.scalar(",
+    "            sa.select(User).where(User.username == username))",
+    "        if user is None:",
+    "            flash(_('User %(username)s not found.', username=username))",
+    "            return redirect(url_for('main.index'))",
+    "        if user == current_user:",
+    "            flash(_('You cannot follow yourself!'))",
+    "            return redirect(url_for('main.user', username=username))",
+    "        current_user.follow(user)",
+    "        db.session.commit()",
+    "        flash(_('You are following %(username)s!', username=username))",
+    "        return redirect(url_for('main.user', username=username))",
+    "    else:",
+    "        return redirect(url_for('main.index'))"
+   ],
+   "marks": [
+    124,
+    125,
+    126
+   ],
+   "why": "The exact lines of the route `follow`. The deciding ones are marked.",
+   "prompt_chars": 10707,
+   "answer": "The user is redirected to the user profile page with a flash message indicating they cannot follow themselves.",
+   "claims": [
+    {
+     "text": "The user is redirected to the user profile page with a flash message indicating they cannot follow themselves.",
+     "score": 0.023,
+     "ok": false
+    }
+   ],
+   "exact": [],
+   "caution": true,
+   "sources": [
+    "app/main/routes.py:114-132 — follow",
+    "app/main/routes.py:71-86 — user",
+    "app/models.py:144-146 — User.follow",
+    "app/models.py:109-118 — User L109-118",
+    "app/models.py:166-179 — User.following_posts"
+   ],
+   "times": {
+    "search": 0.156,
+    "model": 8.859,
+    "guard": 1.687,
+    "total": 10.92
+   },
+   "note": "The answer is right. The checking model could not confirm it, so a caution is shown. The app also points out that two things are called follow."
+  }
+ ]
+}

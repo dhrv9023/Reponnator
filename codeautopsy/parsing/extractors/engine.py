@@ -61,7 +61,7 @@ def extract_evidence(
         package_dirs: Python packages known from the Git tree (``symbol_resolver.package_dirs_of``).
 
     Returns:
-        The JSON-serialisable evidence document (see docs/EVIDENCE.md).
+        The JSON-serialisable evidence document (see project-records/EVIDENCE.md).
     """
     t0 = time.perf_counter()
     ctx = RepoContext(parsed_files, read, inventory, package_dirs)

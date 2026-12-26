@@ -1,7 +1,7 @@
 import type { Page } from '../types';
 import { callout, h2, p, qa, table, ul } from '../h';
 
-/** What makes an answer dependable, and where that ends.  Numbers: docs/evaluation/QA_RELIABILITY_EVALUATION.md. */
+/** What makes an answer dependable, and where that ends.  Numbers: project-records/evaluation/QA_RELIABILITY_EVALUATION.md. */
 export const reliability: Page = {
   slug: 'answer-reliability',
   nav: 'Bharosemand jawab',

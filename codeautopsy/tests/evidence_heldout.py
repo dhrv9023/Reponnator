@@ -2,7 +2,7 @@
 tests/evidence_heldout.py — a second labelled repository, written AFTER the extractors and labelled BEFORE they
 first ran on it, in idioms the development fixtures (evidence_fixtures.py) do not use.
 
-Its first-run score is the number to quote for "how well does this generalise" (see docs/EVIDENCE.md); cases that
+Its first-run score is the number to quote for "how well does this generalise" (see project-records/EVIDENCE.md); cases that
 remain wrong are kept in ``KNOWN_MISSES`` with the reason, not deleted.
 """
 
